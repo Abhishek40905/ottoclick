@@ -26,7 +26,10 @@ const routes = [
   redirect('^/(?:wp-sitemap|sitemap_index)\\.xml$', '/sitemap.xml'),
   { src: `^/(${assets})$`, methods, dest: `${release}/$1`, check: true },
   { src: `^/ottoclick-release-20261129/(${assets})$`, methods, dest: `${release}/$1`, check: true },
-  ...Object.entries(legacy).map(([from, to]) => redirect(`(?i)^${from}/?$`, to)),
+  ...Object.entries(legacy).map(([from, to]) => {
+    const caseInsensitivePath = from.replace(/[a-z]/g, letter => `[${letter}${letter.toUpperCase()}]`);
+    return redirect(`^${caseInsensitivePath}/?$`, to);
+  }),
 ];
 
 for (const file of html) {
