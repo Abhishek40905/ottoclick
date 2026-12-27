@@ -1,6 +1,7 @@
 import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { nodeFileTrace } from '@vercel/nft';
+import { build } from 'esbuild';
 import { getIndexablePaths, getPageSeo, getRenderablePaths, renderPage, routeAliases, serializeJsonLd } from '../dist-ssr/entry-server.js';
 
 const out = '.vercel/output';
@@ -108,11 +109,16 @@ if (!commerce && staging) {
   const entry = 'scripts/vercel-commerce.mjs';
   const target = join(out, 'functions', 'api', 'commerce.func');
   const { fileList } = await nodeFileTrace([entry]);
+  // Vercel's Node launcher cannot require the ESM-only jose package from jwks-rsa.
+  const jose = [...fileList].find(file => file.replaceAll('\\', '/').endsWith('jose/dist/webapi/index.js'));
+  if (!jose) throw new Error('Missing Firebase Auth dependency jose');
   for (const source of fileList) {
     const destination = join(target, source);
     await mkdir(dirname(destination), { recursive: true });
     await copyFile(source, destination);
   }
+  await build({ entryPoints: [jose], outfile: join(target, jose), bundle: true, platform: 'node', format: 'cjs' });
+  await writeFile(join(target, dirname(jose), 'package.json'), '{"type":"commonjs"}');
   await writeFile(join(target, '.vc-config.json'), JSON.stringify({
     runtime: 'nodejs24.x',
     handler: entry,
