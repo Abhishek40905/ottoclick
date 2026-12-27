@@ -1,5 +1,6 @@
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { nodeFileTrace } from '@vercel/nft';
 import { getIndexablePaths, getPageSeo, getRenderablePaths, renderPage, routeAliases, serializeJsonLd } from '../dist-ssr/entry-server.js';
 
 const out = '.vercel/output';
@@ -9,7 +10,8 @@ const liveSitemap = await readFile('scripts/live-sitemap.xml', 'utf8');
 const robots = await readFile('scripts/live-robots.txt', 'utf8');
 const template = await readFile('dist/index.html', 'utf8');
 const staging = process.env.OTTOCLICK_RELEASE !== 'production';
-const functions = process.env.OTTOCLICK_FUNCTIONS_BASE_URL;
+const functionsBase = process.env.OTTOCLICK_FUNCTIONS_BASE_URL;
+const commerceEndpoint = process.env.OTTOCLICK_COMMERCE_FUNCTION_URL;
 const methods = ['GET', 'HEAD'];
 const escapePattern = value => value.replace(/[.*+?^{}\x24()|[\]\\]/g, '\\$&');
 const insensitive = value => escapePattern(value).replace(/[a-z]/g, c => '[' + c + c.toUpperCase() + ']');
@@ -24,6 +26,7 @@ const livePaths = Array.from(liveSitemap.matchAll(/<loc>([^<]+)<\/loc>/g), resul
 const missing = livePaths.filter(path => !paths.has(path));
 if (missing.length) throw new Error('React does not render live sitemap URLs: ' + missing.join(', '));
 
+await rm(out, { recursive: true, force: true });
 await mkdir(statics, { recursive: true });
 await cp('dist', statics, { recursive: true });
 const routes = [
@@ -31,14 +34,21 @@ const routes = [
   redirect('^/(?:wp-sitemap|sitemap_index)\\.xml$', '/sitemap.xml'),
 ];
 
-if (functions) {
-  const base = new URL(functions);
-  if (base.protocol !== 'https:' || base.search || base.hash || base.username || base.password) {
-    throw new Error('OTTOCLICK_FUNCTIONS_BASE_URL must be an HTTPS URL.');
+function httpsEndpoint(value, variable) {
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.search || url.hash || url.username || url.password) {
+    throw new Error(variable + ' must be an HTTPS URL without credentials, a query or a fragment.');
   }
-  for (const name of ['commerce', 'inquiries']) {
-    routes.push({ src: '^/api/' + name + '/?$', dest: base.href.replace(/\/$/, '') + '/' + name });
-  }
+  return url.href.replace(/\/$/, '');
+}
+
+const firebaseBase = functionsBase && httpsEndpoint(functionsBase, 'OTTOCLICK_FUNCTIONS_BASE_URL');
+const commerce = commerceEndpoint ? httpsEndpoint(commerceEndpoint, 'OTTOCLICK_COMMERCE_FUNCTION_URL')
+  : firebaseBase && firebaseBase + '/commerce';
+if (commerce) routes.push({ src: '^/api/commerce/?$', dest: commerce });
+else if (staging) routes.push({ src: '^/api/commerce/?$', dest: '/api/commerce' });
+if (firebaseBase) {
+  routes.push({ src: '^/api/inquiries/?$', dest: firebaseBase + '/inquiries' });
 }
 
 const redirects = new Map([...routeAliases, ...Object.entries(legacy)].map(([from, to]) => [from.replace(/\/$/, ''), to]));
@@ -94,4 +104,20 @@ await writeFile(join(statics, 'robots.txt'), robots);
 await writeFile(join(statics, '404.html'), pageHtml('/__ottoclick_missing__'));
 routes.push({ handle: 'filesystem' }, { src: '^/.*$', status: 404, dest: '/404.html' });
 await writeFile(join(out, 'config.json'), JSON.stringify({ version: 3, routes }, null, 2));
+if (!commerce && staging) {
+  const entry = 'scripts/vercel-commerce.mjs';
+  const target = join(out, 'functions', 'api', 'commerce.func');
+  const { fileList } = await nodeFileTrace([entry]);
+  for (const source of fileList) {
+    const destination = join(target, source);
+    await mkdir(dirname(destination), { recursive: true });
+    await copyFile(source, destination);
+  }
+  await writeFile(join(target, '.vc-config.json'), JSON.stringify({
+    runtime: 'nodejs24.x',
+    handler: entry,
+    launcherType: 'Nodejs',
+    shouldAddHelpers: false,
+  }, null, 2));
+}
 console.log('Rendered ' + paths.size + ' React routes; preserved ' + livePaths.length + ' live sitemap entries.');

@@ -140,6 +140,7 @@ function DeliveryForm({ product, session, amount }) {
       setOrder(paymentOrder);
 
       let submitted = false;
+      let paymentFailed = false;
       const gateway = new Razorpay({
         key: paymentOrder.keyId,
         order_id: paymentOrder.gatewayOrderId,
@@ -152,7 +153,7 @@ function DeliveryForm({ product, session, amount }) {
         modal: { ondismiss: () => {
           if (!submitted) {
             setState('ready');
-            setMessage('Checkout closed. You can reopen payment for this order.');
+            setMessage(paymentFailed ? 'Payment failed. Reopen checkout to retry this order.' : 'Checkout closed. You can reopen payment for this order.');
           }
         } },
         handler: async payment => {
@@ -167,6 +168,9 @@ function DeliveryForm({ product, session, amount }) {
             setState('pending');
           }
         },
+      });
+      gateway.on('payment.failed', () => {
+        paymentFailed = true;
       });
       gateway.open();
     } catch (error) {
@@ -210,6 +214,7 @@ export function CheckoutPage({ product }) {
     <a className="commerce-back" href={productHref(product.slug)}>← Back to product</a>
     <div className="commerce-panel">
       <h1>Checkout</h1>
+      {quote?.payment_mode === 'test' && <p role="status"><strong>Razorpay Test Mode.</strong> No real payment will be collected.</p>}
       <div className="commerce-summary">
         <img src={product.image} alt="" />
         <div><h2>{product.title}</h2><p>{product.model || 'One item'}</p></div>

@@ -72,7 +72,8 @@ function shippingAddress(input) {
 
 export function createCommerceHandler({ db, auth, env = process.env, fetcher = fetch }) {
   const { RAZORPAY_KEY_ID: keyId, RAZORPAY_KEY_SECRET: keySecret, RAZORPAY_WEBHOOK_SECRET: webhookSecret } = env;
-  const configured = /^rzp_test_/.test(keyId || '') && keySecret && webhookSecret;
+  const configured = /^rzp_test_[a-zA-Z0-9]+$/.test(keyId || '') &&
+    Boolean(keySecret?.trim() && webhookSecret?.trim());
   const orders = db.collection('store_orders');
 
   async function customer(request) {
@@ -107,7 +108,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
     const selected = (await db.collection('store_offers').doc(slug).get()).data();
     if (!selected?.active || !Number.isInteger(selected.unit_amount)
         || selected.unit_amount < 100 || selected.unit_amount > 100000000) return null;
-    return { product_slug: slug, unit_amount: selected.unit_amount, title: FIREGUARD_TITLE };
+    return { product_slug: slug, unit_amount: selected.unit_amount, title: FIREGUARD_TITLE, payment_mode: 'test' };
   }
 
   async function markPaid(ref, payment) {

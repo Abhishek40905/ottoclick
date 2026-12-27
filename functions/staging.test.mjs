@@ -11,8 +11,14 @@ import { createCommerceHandler } from './commerce.js';
 import { saveInquiry } from './inquiries.js';
 
 const projectId = 'demo-ottoclick';
-assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9099');
-assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8080');
+function emulatorAddress(name, fallback) {
+  const address = process.env[name] || fallback;
+  assert.match(address || '', /^127\.0\.0\.1:\d+$/, name + ' must point to a local emulator');
+  return address;
+}
+const authAddress = emulatorAddress('FIREBASE_AUTH_EMULATOR_HOST');
+const firestorePort = Number(emulatorAddress('FIRESTORE_EMULATOR_HOST').split(':')[1]);
+const storagePort = Number(emulatorAddress('FIREBASE_STORAGE_EMULATOR_HOST', '127.0.0.1:9199').split(':')[1]);
 initializeApp({ projectId });
 
 const auth = getAdminAuth();
@@ -36,9 +42,9 @@ async function client(name, isAdmin = false) {
   const login = getAuth(app);
   const store = getFirestore(app);
   const storage = getStorage(app);
-  connectAuthEmulator(login, 'http://127.0.0.1:9099', { disableWarnings: true });
-  connectFirestoreEmulator(store, '127.0.0.1', 8080);
-  connectStorageEmulator(storage, '127.0.0.1', 9199);
+  connectAuthEmulator(login, 'http://' + authAddress, { disableWarnings: true });
+  connectFirestoreEmulator(store, '127.0.0.1', firestorePort);
+  connectStorageEmulator(storage, '127.0.0.1', storagePort);
   const email = name + '-' + id + '@example.com';
   const user = await auth.createUser({ email, password, emailVerified: true });
   if (isAdmin) await auth.setCustomUserClaims(user.uid, { admin: true });
@@ -91,6 +97,18 @@ try {
 
   const shipping = { name: 'Staging Fixture', phone: '9876543210', address: 'Fixture Road', city: 'Kanpur', state: 'UP', pin: '208024' };
   const order = { id, product, expectedAmount: price, shipping };
+  const offer = (await (await call('offer')).json()).offer;
+  assert.equal(offer.payment_mode, 'test');
+  assert.equal(offer.unit_amount, price);
+  const unconfiguredHandler = createCommerceHandler({
+    db, auth, env: { ...env, RAZORPAY_KEY_ID: 'rzp_live_fixture' },
+    fetcher: () => assert.fail('Live keys must never reach Razorpay from staging'),
+  });
+  const offerUrl = 'http://localhost/?action=offer&product=' + product;
+  assert.deepEqual(await (await unconfiguredHandler(new Request(offerUrl))).json(), { offer: null });
+  assert.equal((await unconfiguredHandler(new Request('http://localhost/?action=create-order', {
+    method: 'POST', body: JSON.stringify(order),
+  }))).status, 503);
   assert.equal((await call('create-order', null, order)).status, 401);
   assert.equal((await call('create-order', owner.user, { ...order, product: 'another-product' })).status, 404);
   assert.equal((await call('create-order', owner.user, { ...order, expectedAmount: 100 })).status, 409);
@@ -112,12 +130,18 @@ try {
   assert.equal((await call('verify-payment', other.user, payment)).status, 404);
   assert.equal((await call('verify-payment', owner.user, { ...payment, razorpay_signature: '0'.repeat(64) })).status, 400);
   assert.equal((await (await call('verify-payment', owner.user, payment)).json()).status, 'pending');
+  assert.equal((await orderRef.get()).data().paid_at, null);
   status = 'captured';
   const event = { event: 'order.paid', payload: {
     order: { entity: { id: gatewayId } },
     payment: { entity: { id: paymentId, order_id: gatewayId, amount: price, currency: 'INR', status, captured: true } },
   } };
   assert.equal((await call('webhook', null, event)).status, 401);
+  const wrongAmount = structuredClone(event);
+  wrongAmount.payload.payment.entity.amount -= 100;
+  const wrongAmountHeaders = { 'X-Razorpay-Signature': sign(JSON.stringify(wrongAmount), env.RAZORPAY_WEBHOOK_SECRET) };
+  assert.equal((await call('webhook', null, wrongAmount, wrongAmountHeaders)).status, 409);
+  assert.equal((await orderRef.get()).data().paid_at, null);
   const hookHeaders = { 'X-Razorpay-Signature': sign(JSON.stringify(event), env.RAZORPAY_WEBHOOK_SECRET) };
   const results = await Promise.all([
     call('webhook', null, event, hookHeaders),

@@ -88,7 +88,89 @@ collisions and only applies the admin claim to identities marked admin in the so
    expecting those slugs to appear as indexable HTTP pages. Existing content updates populate after
    the frontend loads Firestore.
 
+## Razorpay Test Mode on Firebase Spark and Vercel
+
+The `staging/firebase` Vercel Preview builds a Node.js function at `/api/commerce`.
+It uses the same checkout code as Firebase Functions and writes to the
+`ottoclick-staging` Firestore database. It accepts Razorpay Test Mode keys and
+refuses to run in a Vercel Production deployment. Keep the existing Vercel
+Firebase web configuration. Leave `OTTOCLICK_COMMERCE_FUNCTION_URL` and
+`OTTOCLICK_FUNCTIONS_BASE_URL` unset on this branch while testing on Spark.
+
+1. In Google Cloud IAM for `ottoclick-staging`, use a dedicated service account
+   with **Cloud Datastore User** and **Firebase Authentication Viewer**. It reads
+   the Fireguard offer and verifies the signed-in user, then writes payment
+   records. Save its service-account JSON as the value of the server-only
+   `OTTOCLICK_FIREBASE_SERVICE_ACCOUNT` variable in Vercel. This credential is
+   separate from the Firebase web API key.
+2. In the Ottoclick Vercel project's **Environment Variables**, add
+   `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET`.
+   Use the `rzp_test_` key ID and its matching Test Mode secret. Choose a separate
+   webhook secret. Scope these three values and the service-account JSON to
+   **Preview**, specifically the `staging/firebase` branch, then redeploy Preview.
+   The function returns only the public key ID to Checkout.
+3. In staging Firestore, create or update `store_offers/ottoclick-fireguard`
+   with boolean `active: true` and integer `unit_amount` in paise. A ₹100 test
+   price is `10000`.
+4. In Razorpay Test Mode, enable automatic capture and subscribe to `order.paid`
+   at the preview URL ending in `/api/commerce?action=webhook`. Use the webhook
+   secret from step 2. A protected preview requires a Vercel-supported
+   [automation access configuration](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation)
+   for Razorpay's server requests. If using a query parameter, enter it directly
+   in Razorpay and keep the URL private. Keep preview protection enabled.
+5. Use Razorpay test payment details on the Fireguard preview. Confirm the
+   captured payment, Firestore order, customer order history and admin Orders.
+   Check the Razorpay webhook delivery status separately.
+
 ## Local verification
+
+### Razorpay Test Mode setup
+
+In the Firebase project `ottoclick-staging`, save these values using the interactive Firebase CLI prompts. Run the commands from this worktree after signing in to the Firebase CLI. The Test Key ID starts with `rzp_test_`. The webhook secret is a separate value you choose for the Razorpay webhook. Use the same webhook secret in both dashboards.
+
+```powershell
+firebase functions:secrets:set RAZORPAY_KEY_ID --project ottoclick-staging
+firebase functions:secrets:set RAZORPAY_KEY_SECRET --project ottoclick-staging
+firebase functions:secrets:set RAZORPAY_WEBHOOK_SECRET --project ottoclick-staging
+```
+
+Keep the checkout Key ID and both secrets in Firebase Secret Manager. The commerce function returns the public Key ID to Checkout when it creates an order. Keep all three values out of Vercel variables, frontend `VITE_` variables, Git and chat.
+
+1. Deploy just the checkout function with `firebase deploy --only functions:commerce --project ottoclick-staging`. A deployed second-generation function requires the Firebase Blaze plan. Redeploy the function after updating any of its secrets.
+2. In Razorpay **Test Mode**, set automatic capture and register the URL reported by the Firebase deploy with `?action=webhook` appended. Subscribe to `order.paid`. Enter the same value as `RAZORPAY_WEBHOOK_SECRET`. [Webhook validation](https://razorpay.com/docs/webhooks/validate-test/)
+3. In staging Firestore, set `store_offers/ottoclick-fireguard` with `active` as boolean `true` and `unit_amount` as an integer in paise. For example, `10000` is ₹100 for a test.
+4. Scope the Vercel variable `OTTOCLICK_COMMERCE_FUNCTION_URL` to the `staging/firebase` preview branch and set it to the deployed commerce URL without a query string. Redeploy the preview so `/api/commerce` reaches that function. This variable allows checkout to be enabled independently of enquiries.
+5. On the Vercel preview, buy Fireguard using a test payment method from Razorpay. Verify the captured payment in Razorpay, the paid Firestore order and payment reference, and the entry in both **My account** and **Admin → Orders**. Also verify that a failed payment stays unpaid and that the webhook can confirm payment when the buyer closes the page.
+
+### Emulator and build tests
+
+#### Test Razorpay Checkout locally on Spark
+
+Firebase Spark blocks the cloud Secret Manager commands and deployment of the
+checkout function. To use real Razorpay Test Mode credentials locally, create
+`functions/.secret.local` in this worktree. It is ignored by Git.
+
+```dotenv
+RAZORPAY_KEY_ID=your_rzp_test_key_id
+RAZORPAY_KEY_SECRET=your_test_key_secret
+RAZORPAY_WEBHOOK_SECRET=your_separate_local_webhook_secret
+```
+
+Use the `demo-ottoclick` emulator project so the test stays separate from cloud
+data. Start the Functions, Auth, and Firestore emulators with
+`firebase emulators:start --config firebase.json --only "functions,auth,firestore" --project demo-ottoclick`.
+In the emulator UI at `http://localhost:4000`, create the Fireguard offer described above
+in the emulated Firestore. For the Vite process, point `VITE_FIREBASE_FUNCTIONS_URL`
+to `http://127.0.0.1:5001/demo-ottoclick/asia-south1` and use
+`VITE_FIREBASE_PROJECT_ID=demo-ottoclick`, `VITE_FIREBASE_EMULATORS=true`,
+`VITE_FIREBASE_AUTH_DOMAIN=demo-ottoclick.firebaseapp.com`,
+`VITE_FIREBASE_API_KEY=demo-key`, and `VITE_FIREBASE_APP_ID=demo-app`.
+Run `npm run dev`, open Fireguard, and use the Auth emulator's Google sign-in flow
+with a test identity. Complete a Razorpay test payment and verify the browser
+callback and the local Firestore order. This setup verifies checkout and payment
+confirmation. Razorpay webhook delivery still needs a publicly reachable HTTPS endpoint.
+
+#### Automated checks
 
 Use Node 24 for the Vercel build and a Firebase CLI with support for the configured Node runtime.
 Run npm run build:vercel to generate the Vercel Build Output API package from React.
