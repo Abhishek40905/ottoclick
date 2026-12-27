@@ -2,9 +2,7 @@ import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-if (process.env.VERCEL_ENV === 'production' || process.env.VERCEL_TARGET_ENV === 'production') {
-  throw new Error('The HTS snapshot is preview-only. The enquiry handler still runs on HTS.');
-}
+const production = process.env.VERCEL_ENV === 'production' || process.env.VERCEL_TARGET_ENV === 'production';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const snapshot = join(directory, 'snapshot');
@@ -21,8 +19,8 @@ const html = (await readdir(snapshot, { recursive: true }))
   .filter(file => file.endsWith('index.html')).sort();
 const redirect = (src, destination) => ({ src, methods, status: 301, headers: { Location: destination } });
 const routes = [
-  { src: '^/.*$', headers: { 'X-Robots-Tag': 'noindex, follow' }, continue: true },
-  { src: '^/api/inquiries/?$', dest: 'https://ottoclick.in/api/inquiries' },
+  ...(!production ? [{ src: '^/.*$', headers: { 'X-Robots-Tag': 'noindex, follow' }, continue: true }] : []),
+  { src: '^/api/inquiries/?$', dest: '/api/inquiries' },
   redirect('^/(?:wp-sitemap|sitemap_index)\\.xml$', '/sitemap.xml'),
   { src: `^/(${assets})$`, methods, dest: `${release}/$1`, check: true },
   { src: `^/ottoclick-release-20261129/(${assets})$`, methods, dest: `${release}/$1`, check: true },
@@ -71,4 +69,13 @@ for (const assetPath of assetPaths) {
 }
 
 await writeFile(join(output, 'config.json'), JSON.stringify({ version: 3, routes }, null, 2) + '\n');
+const inquiryFunction = join(output, 'functions', 'api', 'inquiries.func');
+await mkdir(inquiryFunction, { recursive: true });
+await cp(join(directory, 'inquiries.cjs'), join(inquiryFunction, 'inquiries.cjs'));
+await writeFile(join(inquiryFunction, '.vc-config.json'), JSON.stringify({
+  runtime: 'nodejs22.x',
+  handler: 'inquiries.cjs',
+  launcherType: 'Nodejs',
+  shouldAddHelpers: false,
+}, null, 2) + '\n');
 console.log(`Prepared ${html.length} archived pages and ${routes.length} Vercel routes.`);
