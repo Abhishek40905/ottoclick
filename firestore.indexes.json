@@ -1,0 +1,9 @@
+{
+  "indexes": [
+    { "collectionGroup": "store_orders", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "user_id", "order": "ASCENDING" },
+      { "fieldPath": "created_at", "order": "DESCENDING" }
+    ] }
+  ],
+  "fieldOverrides": []
+}

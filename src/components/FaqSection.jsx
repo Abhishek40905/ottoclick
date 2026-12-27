@@ -4,9 +4,19 @@ import {
   ChevronDown, Search, X, MapPin, HelpCircle,
   Sparkles, ArrowRight, MessageCircle, CheckCircle2
 } from 'lucide-react';
-import { faqsData, faqCategories, getFaqsByPage, getFaqSchemaJsonLd } from '../data/faqsData.js';
+import { getFaqSchemaJsonLd } from '../data/faqsData.js';
+import { useSiteContent } from '../lib/useSiteContent.js';
+import { serializeJsonLd } from '../lib/seo.js';
 
 const ease = [0.16, 1, 0.3, 1];
+const faqCategoryLabels = [
+  { id: 'all', label: 'All FAQs' },
+  { id: 'home', label: 'General & Brand' },
+  { id: 'home-automation', label: 'Home Automation' },
+  { id: 'industrial-automation', label: 'Industrial Automation' },
+  { id: 'institutional-automation', label: 'Institutional Automation' },
+  { id: 'hotel-automation', label: 'Hotel Automation' },
+];
 
 export function FaqSection({
   variant = 'home-brand',
@@ -17,6 +27,7 @@ export function FaqSection({
   className = ''
 }) {
   const [openId, setOpenId] = useState(null);
+  const { faqs: siteFaqs } = useSiteContent();
 
   const normalizedVariant = useMemo(() => {
     if (variant === 'solution-home' || variant === 'home-automation') return 'solution-home';
@@ -28,23 +39,16 @@ export function FaqSection({
   }, [variant]);
 
   const faqs = useMemo(() => {
-    switch (normalizedVariant) {
-      case 'home-brand':
-        return getFaqsByPage('home');
-      case 'solution-home':
-        return getFaqsByPage('solution-home');
-      case 'solution-hotel':
-        return getFaqsByPage('solution-hotel');
-      case 'solution-institutional':
-        return getFaqsByPage('solution-institutional');
-      case 'solution-industrial':
-        return getFaqsByPage('solution-industrial');
-      case 'all':
-        return faqsData;
-      default:
-        return getFaqsByPage(normalizedVariant);
-    }
-  }, [normalizedVariant]);
+    const categoryByVariant = {
+      'home-brand': 'home',
+      'solution-home': 'home-automation',
+      'solution-hotel': 'hotel-automation',
+      'solution-institutional': 'institutional-automation',
+      'solution-industrial': 'industrial-automation',
+    };
+    const category = categoryByVariant[normalizedVariant];
+    return category ? siteFaqs.filter(faq => faq.category === category) : siteFaqs;
+  }, [normalizedVariant, siteFaqs]);
 
   const defaultTitles = {
     'home-brand': {
@@ -84,7 +88,7 @@ export function FaqSection({
       {/* Schema.org FAQPage JSON-LD for Search Engines & AI Overviews */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(schemaJson) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(schemaJson) }}
       />
 
       <div className="reference-section-heading faq-heading-shell">
@@ -185,9 +189,14 @@ export function FaqsPage() {
   const [activeCategory, setActiveCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [openId, setOpenId] = useState(null);
+  const { faqs: siteFaqs } = useSiteContent();
+  const faqCategories = useMemo(() => faqCategoryLabels.map(category => ({
+    ...category,
+    count: category.id === 'all' ? siteFaqs.length : siteFaqs.filter(faq => faq.category === category.id).length,
+  })), [siteFaqs]);
 
   const filteredFaqs = useMemo(() => {
-    let list = activeCategory === 'all' ? faqsData : faqsData.filter(f => f.category === activeCategory);
+    let list = activeCategory === 'all' ? siteFaqs : siteFaqs.filter(f => f.category === activeCategory);
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
@@ -198,20 +207,20 @@ export function FaqsPage() {
       );
     }
     return list;
-  }, [activeCategory, searchQuery]);
+  }, [activeCategory, searchQuery, siteFaqs]);
 
   const toggleFaq = (id) => {
     setOpenId(prev => (prev === id ? null : id));
   };
 
-  const schemaJson = useMemo(() => getFaqSchemaJsonLd(faqsData), []);
+  const schemaJson = useMemo(() => getFaqSchemaJsonLd(siteFaqs), [siteFaqs]);
 
   return (
     <div className="reference-site inner-page faqs-page-shell">
       {/* Schema.org FAQPage JSON-LD */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(schemaJson) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(schemaJson) }}
       />
 
       <section className="reference-page-hero">

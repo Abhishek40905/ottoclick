@@ -1,3 +1,5 @@
+import { legacyBlogsData } from './legacyBlogsData.js';
+
 export const blogCategories = [
   'All',
   'Smart Living',
@@ -261,5 +263,6 @@ export const blogsData = [
         text: 'Through automated scene rules, detecting gas can simultaneously trigger the kitchen exhaust fan to vent volatile fumes, preventing dangerous vapor accumulation.'
       }
     ]
-  }
+  },
+  ...legacyBlogsData,
 ];

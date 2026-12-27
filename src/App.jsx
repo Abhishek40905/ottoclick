@@ -1,11 +1,11 @@
+import { functionsEndpoint } from './lib/commerceClient.js';
 /* oxlint-disable no-unused-vars -- legacy motion modules remain available for future campaign variants */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useMotionValue, useScroll, useSpring, useTransform } from 'framer-motion';
 import { Activity, ArrowRight, BarChart3, Bell, Box, Building2, Check, CheckCircle2, ChevronDown, CircleGauge, Clock, Cpu, Eye, Factory, GraduationCap, Heart, Hotel, House, Layers, Lightbulb, Lock, Mail, MapPin, Menu, MessageCircle, Monitor, Moon, Phone, Play, Search, Settings, ShieldCheck, Sliders, Smartphone, Sparkles, Sun, Thermometer, Users, Wifi, Wrench, X, Zap } from 'lucide-react';
 import logo from '../ottoclick-logo.svg';
 import livingRoom from './assets/ottoclick-living-room.png';
-import { productCategories, productsData } from './data/productsData.js';
 import {
   FloorplanShowcase,
   ZigbeeWifiComparison,
@@ -15,11 +15,18 @@ import {
   WarrantyBanner
 } from './components/CatalogueSections.jsx';
 import { HeroSlideshow, aboutSlides } from './components/HeroSlideshow.jsx';
-import { blogCategories, blogsData } from './data/blogsData.js';
 import { FaqSection, FaqsPage } from './components/FaqSection.jsx';
+import AdminPanel from './components/AdminPanel.jsx';
+import { AccountLink, AccountPage, CheckoutPage } from './components/Commerce.jsx';
+import FireguardPage from './components/FireguardPage.jsx';
+import { FIREGUARD_SLUG, fireguardProduct } from './data/fireguard.js';
+import { resolveRoute } from './lib/routing.js';
+import SiteSeo from './lib/SiteSeo.jsx';
+import { useSiteContent } from './lib/useSiteContent.js';
 
 /* ─── Constants ─── */
 const ease = [0.16, 1, 0.3, 1];
+const subscribeToBrowserSnapshot = () => () => {};
 const STOCK = {
   hero: 'https://images.unsplash.com/photo-1558002038-1055907df827?auto=format&fit=crop&w=1400&q=80',
   hotel: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80',
@@ -76,14 +83,17 @@ function AnimatedLogo({ scrollYProgress }) {
 }
 
 /* ─── Intro Screen ─── */
+function shouldShowIntro() {
+  try {
+    return window.sessionStorage.getItem('ottoclick_intro_seen') !== '1';
+  } catch {
+    return true;
+  }
+}
+
 function Intro() {
-  const [dismissed, setDismissed] = useState(() => {
-    try {
-      return sessionStorage.getItem('ottoclick_intro_seen') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const showOnClient = useSyncExternalStore(subscribeToBrowserSnapshot, shouldShowIntro, () => false);
+  const [dismissed, setDismissed] = useState(false);
   const { scrollY } = useScroll();
   const [hasScrolled, setHasScrolled] = useState(false);
   const smoothScroll = useSpring(scrollY, { stiffness: 120, damping: 25, mass: .5 });
@@ -95,10 +105,11 @@ function Intro() {
 
   const dismiss = () => {
     setDismissed(true);
-    try { sessionStorage.setItem('ottoclick_intro_seen', '1'); } catch {}
+    try { window.sessionStorage.setItem('ottoclick_intro_seen', '1'); } catch {}
   };
 
   useEffect(() => {
+    if (!showOnClient) return undefined;
     if ('scrollRestoration' in window.history) { window.history.scrollRestoration = 'manual'; }
     window.scrollTo(0, 0);
     const unsubscribe = scrollY.on('change', value => {
@@ -111,9 +122,9 @@ function Intro() {
       unsubscribe();
       window.removeEventListener('scroll-to-enter', handleScrollToEnterEvent);
     };
-  }, [scrollY]);
+  }, [scrollY, showOnClient]);
 
-  if (dismissed) return null;
+  if (!showOnClient || dismissed) return null;
   return <motion.div
     className="intro"
     initial={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
@@ -186,6 +197,7 @@ function Navbar({ onSearchOpen }) {
       </div>
       <div className="nav-right">
         <button type="button" className="nav-search-trigger" aria-label="Open search" onClick={onSearchOpen}><Search size={16} /></button>
+        <AccountLink />
         <Button href="/contact-us/" className="nav-cta">Get a Consultation <ArrowRight size={14} /></Button>
       </div>
       <button className="menu-toggle" aria-label="Toggle menu" onClick={() => setOpen(!open)}>{open ? <X /> : <Menu />}</button>
@@ -202,40 +214,14 @@ function Navbar({ onSearchOpen }) {
 }
 
 /* ─── Routing ─── */
-const getRoute = () => {
-  const raw = (window.location.pathname || '/').toLowerCase();
-  const path = raw.replace(/\/+$/, '') || '/';
-  if (path === '/about' || path === '/about-us' || path.startsWith('/about-us/')) return 'about';
-  if (path === '/industries' || path === '/solutions') return 'solutions';
-  if (path === '/privacy' || path === '/privacy-policy' || path.startsWith('/privacy-policy/')) return 'privacy';
-  if (path === '/product' || path === '/products') return 'products';
-  if (path.startsWith('/product/') || path.startsWith('/products/')) return 'product-detail';
-  if (path === '/blog' || path === '/blogs') return 'blogs';
-  if (path.startsWith('/blog/') || path.startsWith('/blogs/')) return 'blog-post';
-  if (path === '/faqs' || path === '/faq' || path.startsWith('/faqs/') || path.startsWith('/faq/')) return 'faqs';
-  if (path === '/contact' || path === '/contact-us' || path.startsWith('/contact-us/') || path.includes('/any-problem')) return 'contact';
-  if (path.includes('/home-automation')) return 'solution-home';
-  if (path.includes('/hotel-automation')) return 'solution-hotel';
-  if (path.includes('/institutional-automation')) return 'solution-institutional';
-  if (path.includes('/industrial-automation')) return 'solution-industrial';
-  return 'home';
-};
-const getProductSlug = () => {
-  const path = (window.location.pathname || '').replace(/\/+$/, '');
-  const match = path.match(/^\/products?\/([^/?#]+)/i);
-  return match ? decodeURIComponent(match[1]) : null;
-};
-const getBlogSlug = () => {
-  const path = (window.location.pathname || '').replace(/\/+$/, '');
-  const match = path.match(/^\/blogs?\/([^/?#]+)/i);
-  return match ? decodeURIComponent(match[1]) : null;
-};
-function usePageRoute() {
-  const [route, setRoute] = useState(getRoute);
-  const [productSlug, setProductSlug] = useState(getProductSlug);
-  const [blogSlug, setBlogSlug] = useState(getBlogSlug);
-  useEffect(() => { const update = () => { setRoute(getRoute()); setProductSlug(getProductSlug()); setBlogSlug(getBlogSlug()); }; window.addEventListener('popstate', update); return () => window.removeEventListener('popstate', update); }, []);
-  return { route, productSlug, blogSlug };
+function usePathname(initialPathname) {
+  const [pathname, setPathname] = useState(initialPathname);
+  useEffect(() => {
+    const update = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', update);
+    return () => window.removeEventListener('popstate', update);
+  }, []);
+  return pathname;
 }
 
 /* ─── Data ─── */
@@ -307,6 +293,7 @@ const capabilities = [
 
 
 const categoryIconMap = {
+  'Fire Safety': ShieldCheck,
   'Smart Touch Panels': Sliders,
   'DOOR Locks': Lock,
   'Digital Door Locks': Lock,
@@ -322,46 +309,14 @@ const categoryIconMap = {
   'Accessories': Cpu,
 };
 
-// Legacy slug aliases so any older bookmarks or links gracefully map to catalogue items
-const legacySlugMap = {
-  'smart-switches': 'luxe-series-2-gang-switch',
-  'smart-touch-switches': 'luxe-series-2-gang-switch',
-  'smart-controllers': 'infinity-6-smart-touch-control-panel',
-  'control-panels': 'homesync-pro-4-smart-touch-panel',
-  'lighting-controllers': 'zigbee-cob-driver-7w-13-5w',
-  'curtain-controllers': 'curtain-motor-2-5nm',
-  'hvac-controllers': 'wifi-ir-rf-blaster',
-  'climate-controller': 'wifi-ir-rf-blaster',
-  'sensors': 'ceiling-360-degree-microwave-motion-sensor',
-  'multi-sensor-pro': 'ceiling-360-degree-microwave-motion-sensor',
-  'access-control': 'series-1-smart-door-lock',
-  'biometric-smart-lock': 'series-1-smart-door-lock',
-  'security-systems': 'series-3-pro-smart-door-lock',
-  'series-3-smart-door-lock': 'series-3-pro-smart-door-lock',
-  'gate-automation': 'automated-door-motor',
-  'shutter-automation': 'garage-shutter-motor',
-  'energy-management': 'wifi-circuit-breaker-63a'
-};
-
-const productCatalog = productsData.map(p => ({
-  ...p,
-  Icon: categoryIconMap[p.category] || Wifi,
-  detail: p.description
-}));
-
 const featuredHomeSlugs = [
   'luxe-series-2-gang-switch',
-  'series-3-pro-smart-door-lock',
-  'curtain-motor-2-5nm',
+  'series-3-smart-door-lock',
+  'zigbee-wifi-curtain-motor-2-5nm',
   'magnetic-track-linear-diffused-light',
-  'ceiling-360-degree-microwave-motion-sensor',
-  'infinity-6-smart-touch-control-panel'
+  'ceiling-360-degree-sensor-oc-m3',
+  'infinity-6-smart-wifi-touch-control-panel'
 ];
-
-const featuredCatalogueProducts = featuredHomeSlugs
-  .map(slug => productCatalog.find(p => p.slug === slug))
-  .filter(Boolean);
-
 
 function RefEyebrow({ children, className = '', style, ...props }) { return <span className={`ref-eyebrow ${className}`} style={style} {...props}>{children}</span>; }
 function RefButton({ children, className = '', ...props }) { return <Button className={`ref-button ${className}`} {...props}>{children} <ArrowRight size={15} /></Button>; }
@@ -384,7 +339,7 @@ function CategoryStrip() {
 /* ═══════════════════════════════════════════════════════════════
    HOME PAGE
    ═══════════════════════════════════════════════════════════════ */
-function ReferenceHome() {
+function ReferenceHome({ featuredCatalogueProducts, productCount }) {
   const homeRef = useRef(null);
   const { scrollYProgress } = useScroll({ target: homeRef, offset: ['start start', 'end start'] });
   return <div ref={homeRef} className="reference-site">
@@ -533,7 +488,7 @@ function ReferenceHome() {
       </div>
 
       <div style={{ textAlign: 'center', marginTop: 24 }}>
-        <RefButton href="/product/">Browse Complete 128-Product Catalogue</RefButton>
+        <RefButton href="/product/">Browse Complete {productCount}-Product Catalogue</RefButton>
       </div>
     </section>
 
@@ -597,7 +552,7 @@ function ProductHeroVisual() {
     <div className="product-hero-display-glow" aria-hidden="true" />
     <div className="product-hero-display-plinth" aria-hidden="true" />
     <span className="product-hero-kicker">OTTOCLICK PRODUCT SYSTEM</span>
-    <a className="product-hero-product product-hero-control" href="/product/infinity-6-smart-touch-control-panel/" aria-label="Explore Infinity 6 smart control panel">
+    <a className="product-hero-product product-hero-control" href="/product/infinity-6-smart-wifi-touch-control-panel/" aria-label="Explore Infinity 6 smart control panel">
       <img src="/products/catalog/panel-oc-cp-6.png" alt="Ottoclick Infinity smart touch control panel and controller" />
       <span className="product-hero-product-caption"><small>SMART CONTROL</small><strong>Infinity 6 Panel</strong></span>
     </a>
@@ -605,7 +560,7 @@ function ProductHeroVisual() {
       <img src="/products/catalog/luxe-4m-4s.png" alt="Ottoclick Luxe four gang smart switch" />
       <span className="product-hero-product-caption"><small>LIGHTING</small><strong>Luxe Touch Switch</strong></span>
     </a>
-    <a className="product-hero-product product-hero-lock" href="/product/series-3-pro-smart-door-lock/" aria-label="Explore Series 3 Pro smart door lock">
+    <a className="product-hero-product product-hero-lock" href="/product/series-3-smart-door-lock/" aria-label="Explore Series 3 Pro smart door lock">
       <img src="/products/catalog/lock-series-3-pro.png" alt="Ottoclick Series 3 Pro smart door lock" />
       <span className="product-hero-product-caption"><small>SECURITY</small><strong>Series 3 Pro Lock</strong></span>
     </a>
@@ -875,11 +830,12 @@ function SolutionsPage() {
 /* ═══════════════════════════════════════════════════════════════
    PRODUCTS PAGE
    ═══════════════════════════════════════════════════════════════ */
-function ProductsPage() {
+function ProductsPage({ productCatalog, productCategories }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('all');
   const [activeSubcategory, setActiveSubcategory] = useState('All');
   const [quickViewProduct, setQuickViewProduct] = useState(null);
+  const portalTarget = useSyncExternalStore(subscribeToBrowserSnapshot, () => document.body, () => null);
   const productResultsRef = useRef(null);
 
   // Close modal on Escape key
@@ -1120,7 +1076,7 @@ function ProductsPage() {
       </section>
 
       {/* ─── Interactive Quick Specs Modal ─── */}
-      {typeof document !== 'undefined' && createPortal(
+      {portalTarget && createPortal(
         <AnimatePresence>
           {quickViewProduct && (
             <motion.div
@@ -1234,7 +1190,7 @@ function ProductsPage() {
             </motion.div>
           )}
         </AnimatePresence>,
-        document.body
+        portalTarget
       )}
 
       <ReferenceCTA />
@@ -1245,7 +1201,7 @@ function ProductsPage() {
 /* ═══════════════════════════════════════════════════════════════
    BLOGS PAGE
    ═══════════════════════════════════════════════════════════════ */
-function BlogsPage() {
+function BlogsPage({ blogsData, blogCategories, caseStudies = false }) {
   const [activeFilter, setActiveFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -1260,9 +1216,11 @@ function BlogsPage() {
 
   return <div className="reference-site inner-page">
     <PageHero
-      eyebrow="OTTOCLICK BLOGS"
-      title={<>Engineering Insights &amp;<br />Modern <em>Smart Living</em></>}
-      body="Explore in-depth architectural guides, protocol comparisons, technical breakdowns, and real-world automation case studies."
+      eyebrow={caseStudies ? 'OTTOCLICK PROJECTS' : 'OTTOCLICK BLOGS'}
+      title={caseStudies ? 'Case Studies' : <>Engineering Insights &amp;<br />Modern <em>Smart Living</em></>}
+      body={caseStudies
+        ? 'Explore how Ottoclick designed and delivered automation for real projects.'
+        : 'Explore in-depth architectural guides, protocol comparisons, technical breakdowns, and real-world automation case studies.'}
       variant="blogs"
     >
       <div className="reference-search">
@@ -1278,7 +1236,7 @@ function BlogsPage() {
     </PageHero>
 
     {/* Filters */}
-    <div className="reference-filter-row">
+    {blogCategories.length > 1 && <div className="reference-filter-row">
       {blogCategories.map(cat => (
         <span
           key={cat}
@@ -1289,10 +1247,10 @@ function BlogsPage() {
           {cat}
         </span>
       ))}
-    </div>
+    </div>}
 
     {/* Featured Article Spotlight */}
-    {activeFilter === 'All' && searchQuery.trim() === '' && (
+    {!caseStudies && featured && activeFilter === 'All' && searchQuery.trim() === '' && (
       <section className="blogs-featured-hero">
         <a href={`/blog/${featured.slug}/`} className="blogs-featured-card">
           <div className="blogs-featured-visual">
@@ -1386,7 +1344,7 @@ function ContactPage() {
     setSubmitting(true);
     setErrorMsg('');
 
-    const apiUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '') + '/inquiries';
+    const apiUrl = functionsEndpoint('inquiries');
 
     try {
       const res = await fetch(apiUrl, {
@@ -1502,6 +1460,7 @@ function PrivacyPage() {
           <h2>Information you choose to share.</h2>
           <p>When you contact Ottoclick, we may receive the details you submit such as your name, company, contact information, project requirements, and message. We use this information to respond to your enquiry, prepare a consultation, and provide relevant product or solution guidance.</p>
           <p>We do not ask for passwords, payment details, or sensitive personal information through this website contact form. Please avoid including information that is not needed for your enquiry.</p>
+          <p>For online orders, we use your Google sign-in email to identify your account. We store your order, delivery address, and phone number for fulfilment and support. Razorpay processes your payment and shares the transaction reference and payment status with Ottoclick.</p>
         </div>
         <div>
           <h2>Questions or requests.</h2>
@@ -1548,6 +1507,7 @@ function ReferenceFooter() {
           <a href="/home-automation/">Solutions</a>
           <a href="/product/">Products</a>
           <a href="/blog/">Blogs</a>
+          <a href="/category/case-studies/">Case Studies</a>
           <a href="/faqs/">FAQs</a>
           <a href="/about-us/#warranty">5-Year Warranty</a>
         </div>
@@ -1561,9 +1521,9 @@ function ReferenceFooter() {
         <div>
           <strong>Products</strong>
           <a href="/product/luxe-series-4-gang-switch/">Smart Switches</a>
-          <a href="/product/ceiling-360-degree-microwave-motion-sensor/">Sensors</a>
-          <a href="/product/wifi-ir-rf-blaster/">HVAC Control</a>
-          <a href="/product/series-3-pro-smart-door-lock/">Security</a>
+          <a href="/product/ceiling-360-degree-sensor-oc-m3/">Sensors</a>
+          <a href="/product/wifi-ir-rf-blaster-oc-ir-w/">HVAC Control</a>
+          <a href="/product/series-3-smart-door-lock/">Security</a>
         </div>
         <div>
           <strong>Connect</strong>
@@ -1589,7 +1549,7 @@ function ReferenceFooter() {
 /* ═══════════════════════════════════════════════════════════════
    SEARCH OVERLAY
    ═══════════════════════════════════════════════════════════════ */
-function SearchOverlay({ open, onClose }) {
+function SearchOverlay({ open, onClose, productCatalog, blogsData }) {
   const [query, setQuery] = useState('');
   const [prevOpen, setPrevOpen] = useState(open);
   const inputRef = useRef(null);
@@ -1684,31 +1644,8 @@ function SearchOverlay({ open, onClose }) {
 /* ═══════════════════════════════════════════════════════════════
    PRODUCT DETAIL PAGE
    ═══════════════════════════════════════════════════════════════ */
-function ProductDetailPage({ slug }) {
-  const cleanSlug = (slug || '').toLowerCase().trim();
-  const resolvedSlug = (legacySlugMap[cleanSlug] || cleanSlug).toLowerCase();
-  const product = productCatalog.find(p => {
-    const pSlug = (p.slug || '').toLowerCase();
-    const pId = (p.id || '').toLowerCase();
-    const pModel = (p.model || '').toLowerCase();
-    const pTitleSlug = (p.title || '').toLowerCase().replace(/[/\s_:+-]+/g, '-');
-    return (
-      pSlug === resolvedSlug ||
-      pId === resolvedSlug ||
-      pSlug === cleanSlug ||
-      pId === cleanSlug ||
-      pModel === cleanSlug ||
-      pModel.replace(/[/\s_-]+/g, '-') === cleanSlug.replace(/[/\s_-]+/g, '-') ||
-      pTitleSlug === cleanSlug ||
-      pTitleSlug === resolvedSlug
-    );
-  });
-
-  if (!product) return <div className="reference-site inner-page" style={{ padding: '120px 24px', textAlign: 'center' }}>
-    <h2>Product not found</h2>
-    <p style={{ color: 'var(--muted)', margin: '12px 0 24px' }}>The product you're looking for doesn't exist.</p>
-    <RefButton href="/product/">Browse All Products</RefButton>
-  </div>;
+function ProductDetailPage({ slug, productCatalog }) {
+  const product = productCatalog.find(item => item.slug === slug);
 
   const relatedProducts = productCatalog.filter(p => p.category === product.category && p.slug !== product.slug);
   const otherProducts = relatedProducts.length > 0 ? relatedProducts : productCatalog.filter(p => p.slug !== product.slug).slice(0, 3);
@@ -1957,7 +1894,7 @@ function SolutionDetailPage({ variant }) {
 /* ═══════════════════════════════════════════════════════════════
    BLOG POST PAGE
    ═══════════════════════════════════════════════════════════════ */
-function BlogPostPage({ slug }) {
+function BlogPostPage({ slug, blogsData }) {
   const article = blogsData.find(b => b.slug === slug);
   if (!article) return <div className="reference-site inner-page" style={{ padding: '120px 24px', textAlign: 'center' }}>
     <h2>Article not found</h2>
@@ -2008,12 +1945,12 @@ function BlogPostPage({ slug }) {
       <div style={{ fontSize: 16, lineHeight: 1.85, color: '#374151' }}>
         {article.content.map((sec, i) => (
           <div key={i} style={{ marginBottom: 36 }}>
-            <h2 style={{ fontSize: 'clamp(20px, 2.2vw, 26px)', fontWeight: 700, color: 'var(--ink)', letterSpacing: '-0.02em', margin: '30px 0 14px' }}>
+            {sec.heading && <h2 style={{ fontSize: 'clamp(20px, 2.2vw, 26px)', fontWeight: 700, color: 'var(--ink)', letterSpacing: '-0.02em', margin: '30px 0 14px' }}>
               {sec.heading}
-            </h2>
-            <p style={{ margin: 0 }}>
-              {sec.text}
-            </p>
+            </h2>}
+            {String(sec.text ?? '').split(/\n\s*\n/).filter(Boolean).map((paragraph, index) => (
+              <p key={index} style={{ margin: index === 0 ? 0 : '16px 0 0' }}>{paragraph}</p>
+            ))}
           </div>
         ))}
       </div>
@@ -2066,61 +2003,36 @@ function BlogPostPage({ slug }) {
   </div>;
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   SEO HANDLER
-   ═══════════════════════════════════════════════════════════════ */
-function SEO({ title, description, url = 'https://ottoclick.in' }) {
-  useEffect(() => {
-    document.title = title;
-    const setMeta = (name, content) => {
-      let el = document.querySelector(`meta[name="${name}"]`) || document.querySelector(`meta[property="${name}"]`);
-      if (!el) {
-        el = document.createElement('meta');
-        if (name.startsWith('og:')) el.setAttribute('property', name);
-        else el.setAttribute('name', name);
-        document.head.appendChild(el);
-      }
-      el.setAttribute('content', content);
-    };
-    setMeta('description', description);
-    setMeta('og:title', title);
-    setMeta('og:description', description);
-    setMeta('og:url', url + window.location.pathname);
-  }, [title, description, url]);
-  return null;
+function NotFoundPage() {
+  return <div className="reference-site inner-page" style={{ padding: '120px 24px', textAlign: 'center' }}>
+    <h1>Page not found</h1>
+    <p style={{ color: 'var(--muted)', margin: '12px 0 24px' }}>The page you requested may have moved or been removed.</p>
+    <RefButton href="/">Return Home</RefButton>
+  </div>;
 }
 
 /* ═══════════════════════════════════════════════════════════════
    APP ROOT
    ═══════════════════════════════════════════════════════════════ */
-export default function App() {
-  const { route, productSlug, blogSlug } = usePageRoute();
-
-  let seo = { title: 'Ottoclick | Your Comfort, Our Priority', description: 'Premium smart home, hotel, and industrial automation solutions in Kanpur. Engineered for performance, built for life.' };
-  if (route === 'about') seo = { title: 'About Us | Ottoclick', description: 'Learn about Ottoclick\'s mission to make spaces smarter, safer, and more efficient with cutting-edge automation.' };
-  else if (route === 'solutions') seo = { title: 'Industries & Automation Solutions | Ottoclick', description: 'Explore Ottoclick automation solutions for homes, hotels, institutions, and industry.' };
-  else if (route === 'privacy') seo = { title: 'Privacy Policy | Ottoclick', description: 'Learn how Ottoclick handles information submitted through its website and enquiry forms.' };
-  else if (route === 'contact') seo = { title: 'Contact Us | Ottoclick', description: 'Get in touch with Ottoclick to discuss your automation project, request a consultation, or talk to an expert.' };
-  else if (route === 'products') seo = { title: 'Smart Products | Ottoclick', description: 'Explore our range of premium smart touch switches, sensors, climate controllers, and security systems.' };
-  else if (route === 'product-detail') {
-    const prod = productCatalog.find(p => p.slug === productSlug);
-    if (prod) seo = { title: `${prod.title} | Ottoclick`, description: prod.description };
-  }
-  else if (route === 'solution-home') seo = { title: 'Home Automation Solutions | Ottoclick', description: 'Transform your home with intelligent lighting, climate control, and security automation.' };
-  else if (route === 'solution-hotel') seo = { title: 'Hotel Automation Solutions | Ottoclick', description: 'Enhance guest experiences and streamline operations with our premium hotel automation systems.' };
-  else if (route === 'solution-institutional') seo = { title: 'Institutional Automation | Ottoclick', description: 'Intelligent building management for campuses, hospitals, and corporate offices.' };
-  else if (route === 'solution-industrial') seo = { title: 'Industrial Automation | Ottoclick', description: 'Improve efficiency and safety in factories and plants with robust industrial automation.' };
-  else if (route === 'blogs') seo = { title: 'Insights & Articles | Ottoclick', description: 'Read the latest insights on smart home technology, energy management, and automation trends.' };
-  else if (route === 'blog-post') {
-    const article = blogsData.find(item => item.slug === blogSlug);
-    if (article) seo = { title: `${article.title} | Ottoclick`, description: article.summary };
-  }
-  else if (route === 'faqs') seo = { title: 'Frequently Asked Questions (FAQs) | Ottoclick Kanpur & UP', description: 'Comprehensive answers to all automation questions across smart home, industrial, institutional, and hotel automation in Kanpur, Uttar Pradesh, and across India.' };
+export default function App({ path = '/' }) {
+  const pathname = usePathname(path);
+  const { products, productCategories, blogs } = useSiteContent();
+  const { route, slug, canonicalPath } = resolveRoute(pathname, { products, blogs });
+  const productCatalog = useMemo(() => products.map(product => ({
+    ...product,
+    Icon: categoryIconMap[product.category] || Wifi,
+    detail: product.description,
+  })), [products]);
+  const blogCategories = useMemo(() => ['All', ...new Set(blogs.map(article => article.category).filter(Boolean))], [blogs]);
+  const featuredCatalogueProducts = useMemo(() => featuredHomeSlugs
+    .map(slug => productCatalog.find(product => product.slug === slug))
+    .filter(Boolean), [productCatalog]);
 
   useEffect(() => {
     let lenisInstance;
     let frameId;
     let cancelled = false;
+    let dispose;
 
     import('lenis').then(({ default: Lenis }) => {
       if (cancelled) return;
@@ -2139,6 +2051,7 @@ export default function App() {
       frameId = requestAnimationFrame(raf);
 
       const handleAnchorClick = (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         const anchor = e.target.closest('a');
         if (!anchor) return;
         const target = anchor.getAttribute('href');
@@ -2187,7 +2100,7 @@ export default function App() {
       document.addEventListener('click', handleAnchorClick);
       window.addEventListener('scroll-to-enter', handleScrollToEnter);
 
-      return () => {
+      dispose = () => {
         lenisInstance.destroy();
         document.removeEventListener('click', handleAnchorClick);
         window.removeEventListener('scroll-to-enter', handleScrollToEnter);
@@ -2197,38 +2110,44 @@ export default function App() {
 
     return () => {
       cancelled = true;
-      if (lenisInstance) lenisInstance.destroy();
-      if (frameId) cancelAnimationFrame(frameId);
+      dispose?.();
     };
   }, []);
 
   const page = route === 'about' ? <AboutPage />
     : route === 'solutions' ? <SolutionsPage />
+    : route === 'admin' ? null
+    : route === 'account' ? <AccountPage />
+    : route === 'checkout' ? <CheckoutPage product={fireguardProduct} />
     : route === 'privacy' ? <PrivacyPage />
     : route === 'solution-home' ? <SolutionDetailPage variant="home" />
     : route === 'solution-hotel' ? <SolutionDetailPage variant="hotel" />
     : route === 'solution-institutional' ? <SolutionDetailPage variant="institutional" />
     : route === 'solution-industrial' ? <SolutionDetailPage variant="industrial" />
-    : route === 'products' ? <ProductsPage />
-    : route === 'product-detail' ? <ProductDetailPage slug={productSlug} />
-    : route === 'blog-post' ? <BlogPostPage slug={blogSlug} />
-    : route === 'blogs' ? <BlogsPage />
+    : route === 'products' ? <ProductsPage productCatalog={productCatalog} productCategories={productCategories} />
+    : route === 'product-detail' ? (slug === FIREGUARD_SLUG ? <FireguardPage /> : <ProductDetailPage slug={slug} productCatalog={productCatalog} />)
+    : route === 'blog-post' ? <BlogPostPage slug={slug} blogsData={blogs} />
+    : route === 'blogs' ? <BlogsPage blogsData={blogs} blogCategories={blogCategories} />
+    : route === 'case-studies' ? <BlogsPage blogsData={blogs.filter(article => article.category === 'Case Studies')} blogCategories={['All']} caseStudies />
     : route === 'faqs' ? <FaqsPage />
     : route === 'contact' ? <ContactPage />
-    : <ReferenceHome />;
+    : route === 'home' ? <ReferenceHome featuredCatalogueProducts={featuredCatalogueProducts} productCount={productCatalog.length} />
+    : <NotFoundPage />;
 
   const [searchOpen, setSearchOpen] = useState(false);
 
+  if (route === 'admin') return <><SiteSeo path={pathname} /><AdminPanel /></>;
+
   return <>
-    <SEO {...seo} />
+    <SiteSeo path={pathname} />
     <AnimatePresence>
       {route === 'home' && <Intro />}
     </AnimatePresence>
     <Navbar onSearchOpen={() => setSearchOpen(true)} />
-    <SearchOverlay open={searchOpen} onClose={() => setSearchOpen(false)} />
+    <SearchOverlay open={searchOpen} onClose={() => setSearchOpen(false)} productCatalog={productCatalog} blogsData={blogs} />
     <main className="reference-app-main">
-      <AnimatePresence mode="wait">
-        <motion.div key={route + (productSlug || '')} className="page-transition"
+      <AnimatePresence initial={false} mode="wait">
+        <motion.div key={canonicalPath ?? route} className="page-transition"
           initial={{ opacity: 0, y: 12, filter: 'blur(5px)' }}
           animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
           exit={{ opacity: 0, y: -10, filter: 'blur(4px)' }}
