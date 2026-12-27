@@ -9,11 +9,28 @@ The original React work is in its existing working folder. This worktree is base
 | Component | Staging implementation | How to check |
 | --- | --- | --- |
 | Frontend | Vercel builds HTML from React and serves the assets and explicit route table. Preview responses carry a noindex header. | View an existing product or blog URL, page-source canonical, /sitemap.xml, /contact redirect, and a missing URL. |
-| Accounts | Firebase Auth has separate customer and admin browser sessions. Customers sign in with Google and admins use email/password. A verified email and server-issued admin claim grant admin access. | Check Authentication users and providers in the Firebase console. Check the admin page with an admin and a customer account. |
+| Accounts | Firebase Auth has separate customer and admin browser sessions. Customers sign in with Google. Admins can use Google or a Firebase password. The admin page and Firestore rules require a verified email and a server-issued admin claim. | Open the staging admin page in a private window, sign in and check that the content manager loads. |
 | Site content | Firestore site_content holds products, categories, blogs, FAQs and initialization. The React app reads published records. Admins can edit and upload through /admin/. Fireguard visuals and the initial Fireguard product come from React. | Check Firestore and the catalogue, blog and FAQ pages. |
 | Media | Vercel serves release assets at their existing paths. Firebase Storage holds new public site uploads under site-assets. Only verified admins can upload or remove them. | Inspect the Storage bucket and the image URL saved on the relevant content record. |
 | Fireguard commerce | Firebase Functions reads the Fireguard offer from Firestore, creates a Razorpay order, confirms captured payments and processes signed webhooks. Order documents keep the original customer UID. | Compare account history and admin Orders against Firestore and Razorpay Test Mode. |
 | Enquiries | The Firebase function writes the private enquiry and its email job in the same Firestore transaction. Firebase Trigger Email uses an approved SMTP account and a staging recipient. | Check enquiries and mail in the console, then confirm the staging inbox received the email. |
+
+## Verified on Spark
+
+The Vercel Preview for the Git branch `staging/firebase` uses Firebase project
+`ottoclick-staging`. Open the [staging admin page](https://ottoclick-git-staging-firebase-abhisheks-projects-e114946f.vercel.app/admin/).
+Vercel may ask for team sign-in before showing the Ottoclick login.
+
+All 219 imported Firestore content documents matched the source field by field.
+Both imported admins kept their original UIDs. Google sign-in opened the content
+manager for one admin. A fresh email/password sign-in for the other returned the
+original UID, a verified email and the admin claim. That session read both site
+content and the admin-only enquiries collection. Anonymous access to enquiries
+was denied. Customer order history reads Firestore directly on Spark.
+
+The Functions and Storage steps below are pending a billing decision. Existing
+site images are served by Vercel. New media uploads, live Razorpay test checkout,
+payment webhooks and enquiry notifications still need cloud verification.
 
 ## Source and backup
 
@@ -32,7 +49,7 @@ Run scripts/export-private-source.sql for a fresh, read-only source snapshot. Th
 row with an export_json field. The migration script accepts that field as a standalone JSON file.
 Keep credentials, hashes, private JSON/CSV, and HTS enquiry copies outside Git.
 
-Both admins retain their original UID and require a new password through Firebase Auth.
+Both admins retain their original UID. The import omitted password hashes.
 Supabase sessions expire independently, so users sign back in to Firebase. There are currently
 no Google identities or existing customer order links to migrate. The importer checks UID/email
 collisions and only applies the admin claim to identities marked admin in the source snapshot.
