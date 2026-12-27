@@ -5,7 +5,7 @@ import { faqsData } from '../data/faqsData.js';
 import { FIREGUARD_SLUG, fireguardCategory } from '../data/fireguard.js';
 import { productCategories, productsData } from '../data/productsData.js';
 import { useSiteContent } from '../lib/useSiteContent.js';
-import { getIdTokenResult, onIdTokenChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut as firebaseSignOut } from 'firebase/auth';
+import { GoogleAuthProvider, getIdTokenResult, onIdTokenChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
 import { adminAuth, firebaseConfigured } from '../lib/firebaseClient.js';
 import { deleteSiteContent, readSiteContent, saveSiteContent, seedSiteContent, uploadSiteImage } from '../lib/firebaseContent.js';
 import AdminOrders from './AdminOrders.jsx';
@@ -164,13 +164,38 @@ export default function AdminPanel() {
 
   const signIn = async (event) => {
     event.preventDefault();
-    setSigningIn(true);
+    setSigningIn('password');
     setError('');
+    setNotice('');
     try {
       await signInWithEmailAndPassword(adminAuth, email.trim(), password);
       setPassword('');
-    } catch {
-      setError('Sign-in failed. Check your email and password.');
+    } catch (signInError) {
+      if (signInError.code === 'auth/network-request-failed') {
+        setError('Could not reach Firebase. Check your connection and try again.');
+      } else {
+        setError('Sign-in failed. Use your Firebase password or choose Reset password to set one.');
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const signInWithGoogle = async () => {
+    setSigningIn('google');
+    setError('');
+    setNotice('');
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    try {
+      await signInWithPopup(adminAuth, provider);
+      setPassword('');
+    } catch (signInError) {
+      if (signInError.code === 'auth/popup-blocked') {
+        setError('Allow pop-ups for this site and try Google sign-in again.');
+      } else if (signInError.code !== 'auth/popup-closed-by-user') {
+        setError('Google sign-in failed. Try again or sign in with your Firebase password.');
+      }
     } finally {
       setSigningIn(false);
     }
@@ -337,13 +362,16 @@ export default function AdminPanel() {
         <div className="admin-brand-mark">OC</div>
         <p className="admin-eyebrow">OTTOCLICK CONTENT ADMIN</p>
         <h1>Sign in</h1>
-        <p className="admin-muted">Use your Firebase admin account.</p>
+        <p className="admin-muted">Use the Google account or Firebase password associated with your admin access.</p>
+        <button className="admin-google-button admin-secondary-button" type="button" disabled={Boolean(signingIn)} onClick={signInWithGoogle}>
+          {signingIn === 'google' ? 'Opening Google…' : 'Continue with Google'}
+        </button>
         <label>Email<input type="email" autoComplete="username" required value={email} onChange={event => setEmail(event.target.value)} /></label>
         <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} /></label>
-        {error && <div className="admin-alert admin-alert-error">{error}</div>}
+        {error && <div className="admin-alert admin-alert-error" role="alert">{error}</div>}
         {notice && <p role="status">{notice}</p>}
         <button className="admin-secondary-button" type="button" disabled={!email.trim() || signingIn} onClick={resetPassword}>Reset password</button>
-        <button className="admin-primary-button" type="submit" disabled={signingIn}>{signingIn ? 'Signing in…' : 'Sign in securely'}</button>
+        <button className="admin-primary-button" type="submit" disabled={Boolean(signingIn)}>{signingIn === 'password' ? 'Signing in…' : 'Sign in with password'}</button>
       </form>
     </div>;
   }

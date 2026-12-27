@@ -90,6 +90,7 @@
 .admin-login-card input { height:46px; padding:0 12px; color:#201d2b; background:#fff; border:1px solid #dcd9e5; border-radius:8px; font:inherit; font-size:15px; }
 .admin-login-card input:focus,.admin-field input:focus,.admin-field textarea:focus { border-color:#8279ca; outline:3px solid rgba(98,88,168,.15); }
 .admin-login-card>.admin-primary-button { width:100%; margin-top:23px; }
+.admin-login-card>.admin-google-button { width:100%; margin-top:14px; }
 .admin-modal-backdrop { position:fixed; z-index:100; inset:0; display:grid; place-items:center; padding:24px; background:rgba(25,22,39,.58); }
 .admin-editor-modal { display:flex; flex-direction:column; width:min(100%,900px); max-height:min(90vh,1000px); overflow:hidden; background:#fff; border-radius:15px; box-shadow:0 28px 90px rgba(0,0,0,.24); }
 .admin-editor-header,.admin-editor-footer { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:18px 24px; background:#fff; }
