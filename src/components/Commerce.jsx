@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Lock, User } from 'lucide-react';
 import { signOut as firebaseSignOut } from 'firebase/auth';
-import { customerAuth, firebaseConfigured } from '../lib/firebaseClient.js';
+import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
+import { customerAuth, firebaseConfigured, publicDb } from '../lib/firebaseClient.js';
 import {
   commerceRequest, formatPrice, loadRazorpay,
   startGoogleSignIn, useCustomerSession, useOffer,
@@ -53,13 +54,21 @@ function OrderHistory({ session }) {
   const [revision, setRevision] = useState(0);
   const [signOutError, setSignOutError] = useState('');
   useEffect(() => {
-    const controller = new AbortController();
-    commerceRequest('orders', { session, signal: controller.signal })
-      .then(({ orders }) => setHistory({ orders }))
-      .catch(error => {
-        if (!controller.signal.aborted) setHistory({ error: error.message });
-      });
-    return () => controller.abort();
+    let active = true;
+    const customerOrders = query(
+      collection(publicDb, 'store_orders'),
+      where('user_id', '==', session.uid),
+      orderBy('created_at', 'desc'),
+      limit(50),
+    );
+    getDocs(customerOrders).then(snapshot => {
+      if (!active) return;
+      const orders = snapshot.docs.map(record => record.data()).filter(order => order.razorpay_order_id);
+      setHistory({ orders });
+    }).catch(() => {
+      if (active) setHistory({ error: 'Could not load your orders. Try refreshing.' });
+    });
+    return () => { active = false; };
   }, [session, revision]);
 
   async function signOut() {
