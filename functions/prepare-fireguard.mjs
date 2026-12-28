@@ -1,14 +1,14 @@
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { FIREGUARD_SLUG, PRODUCTION_PRICE, isProductionProject } from './commerce.js';
+import { FIREGUARD_SLUG, PRODUCTION_PRICE } from './commerce.js';
 
 const projectId = process.argv[2];
-if (!isProductionProject(projectId) || projectId !== process.env.OTTOCLICK_PRODUCTION_PROJECT ||
+if (projectId !== 'ottoclick-staging' || projectId !== process.env.OTTOCLICK_PRODUCTION_PROJECT ||
     process.env.FIRESTORE_EMULATOR_HOST) {
   throw new Error('Specify the same production Firebase project ID in OTTOCLICK_PRODUCTION_PROJECT and the command.');
 }
 const db = getFirestore(initializeApp({ projectId }));
-const ref = db.collection('store_offers').doc(FIREGUARD_SLUG);
+const ref = db.collection('live_store_offers').doc(FIREGUARD_SLUG);
 try {
   const result = await db.runTransaction(async transaction => {
     const existing = (await transaction.get(ref)).data();

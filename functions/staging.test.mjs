@@ -118,9 +118,16 @@ try {
     db, auth, live: true, adminOnly: true, env: { ...env, RAZORPAY_KEY_ID: 'rzp_live_fixture' },
     fetcher: () => assert.fail('The live fixture must never make a network request'),
   });
-  await offerRef.set({ active: false, unit_amount: PRODUCTION_PRICE });
+  const liveRef = db.collection('live_store_offers').doc(product);
+  cleanup.push(liveRef);
+  const setup = user => user.getIdToken().then(token => liveFixture(new Request('http://localhost/?action=prepare-offer', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: '{}',
+  })));
+  assert.equal((await setup(owner.user)).status, 403);
+  assert.deepEqual(await (await setup(admin.user)).json(), { active: false, unit_amount: PRODUCTION_PRICE });
   assert.deepEqual(await (await liveFixture(new Request(offerUrl))).json(), { offer: null });
-  await offerRef.update({ active: true });
+  await liveRef.update({ active: true });
+  assert.deepEqual(await (await setup(admin.user)).json(), { active: true, unit_amount: PRODUCTION_PRICE });
   const liveOffer = (await (await liveFixture(new Request(offerUrl))).json()).offer;
   assert.equal(liveOffer.payment_mode, 'live');
   assert.equal(liveOffer.unit_amount, 69900);

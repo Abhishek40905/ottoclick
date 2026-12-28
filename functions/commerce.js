@@ -82,7 +82,8 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
   const keyPattern = live ? /^rzp_live_[a-zA-Z0-9]+$/ : /^rzp_test_[a-zA-Z0-9]+$/;
   const configured = keyPattern.test(keyId || '') &&
     Boolean(keySecret?.trim() && webhookSecret?.trim());
-  const orders = db.collection('store_orders');
+  const orders = db.collection(live ? 'live_store_orders' : 'store_orders');
+  const offers = db.collection(live ? 'live_store_offers' : 'store_offers');
 
   async function customer(request) {
     const match = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') || '');
@@ -114,8 +115,8 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
 
   async function offer(slug) {
     if (slug !== FIREGUARD_SLUG) return null;
-    const selected = (await db.collection('store_offers').doc(slug).get()).data();
-    if (adminOnly && selected?.unit_amount !== PRODUCTION_PRICE) return null;
+    const selected = (await offers.doc(slug).get()).data();
+    if (live && selected?.unit_amount !== PRODUCTION_PRICE) return null;
     if (selected?.active !== true || !Number.isInteger(selected.unit_amount)
         || selected.unit_amount < 100 || selected.unit_amount > 100000000) return null;
     return { product_slug: slug, unit_amount: selected.unit_amount, title: FIREGUARD_TITLE, payment_mode: paymentMode, max_quantity: MAX_QUANTITY, admin_only: adminOnly };
@@ -140,13 +141,27 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
   }
 
   const actions = {
+    'prepare-offer': ['POST', async request => {
+      if (!live || !adminOnly) fail(404, 'Setup is only available on the live preview.');
+      const user = await customer(request);
+      if (user.admin !== true) fail(403, 'Admin access required.');
+      const ref = offers.doc(FIREGUARD_SLUG);
+      return db.runTransaction(async transaction => {
+        const existing = (await transaction.get(ref)).data();
+        if (existing && existing.unit_amount !== PRODUCTION_PRICE) fail(409, 'Review the existing live price in Firestore.');
+        if (!existing) transaction.create(ref, { active: false, unit_amount: PRODUCTION_PRICE });
+        return { active: existing?.active === true, unit_amount: PRODUCTION_PRICE };
+      });
+    }],
     offer: ['GET', async (request, url) => {
       return { offer: configured ? await offer(url.searchParams.get('product')) : null };
     }],
     orders: ['GET', async request => {
       const user = await customer(request);
-      const snapshot = await orders.where('user_id', '==', user.uid)
-        .orderBy('created_at', 'desc').limit(50).get();
+      const own = orders.where('user_id', '==', user.uid);
+      const snapshot = await (live ? own : own.orderBy('created_at', 'desc').limit(50)).get();
+      if (live) return { orders: snapshot.docs.map(doc => doc.data()).filter(order => order.razorpay_order_id)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50).map(projectHistory) };
       return { orders: snapshot.docs.map(doc => doc.data()).filter(order => order.razorpay_order_id).map(projectHistory) };
     }],
     'admin-orders': ['GET', async (request, url) => {

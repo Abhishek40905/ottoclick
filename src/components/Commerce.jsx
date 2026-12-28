@@ -55,6 +55,15 @@ function OrderHistory({ session }) {
   const [signOutError, setSignOutError] = useState('');
   useEffect(() => {
     let active = true;
+    if (import.meta.env.OTTOCLICK_LIVE_CHECKOUT) {
+      const controller = new AbortController();
+      commerceRequest('orders', { session, signal: controller.signal })
+        .then(({ orders }) => setHistory({ orders }))
+        .catch(() => {
+          if (!controller.signal.aborted) setHistory({ error: 'Could not load your orders. Try refreshing.' });
+        });
+      return () => controller.abort();
+    }
     const customerOrders = query(
       collection(publicDb, 'store_orders'),
       where('user_id', '==', session.uid),

@@ -2,7 +2,7 @@ import {
   collection, doc, getDocs, query, runTransaction, where, writeBatch,
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { adminDb, adminStorage, publicDb } from './firebaseClient.js';
+import { adminAuth, adminDb, adminStorage, publicDb } from './firebaseClient.js';
 
 export const contentId = (type, key) => encodeURIComponent(JSON.stringify([type, key]));
 
@@ -46,6 +46,22 @@ export async function deleteSiteContent(row) {
 }
 
 export async function uploadSiteImage(type, file) {
+  if (import.meta.env.OTTOCLICK_LIVE_CHECKOUT) {
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const image = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.82));
+    if (!image || image.size > 900000) throw new Error('Choose a smaller image.');
+    const response = await fetch('/api/commerce?action=upload-image', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + await adminAuth.currentUser.getIdToken() }, body: image,
+    });
+    if (!response.ok) throw new Error('Image upload failed. Check your admin login and try again.');
+    return (await response.json()).url;
+  }
   const name = file.name.toLowerCase().replace(/[^a-z0-9.-]+/g, '-');
   const target = ref(adminStorage, `site-assets/${type}/${crypto.randomUUID()}-${name}`);
   await uploadBytes(target, file, { contentType: file.type, cacheControl: 'public,max-age=3600' });

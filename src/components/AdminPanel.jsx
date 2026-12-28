@@ -454,7 +454,7 @@ export default function AdminPanel() {
                 : field.kind === 'json' || field.kind === 'lines' ? <textarea rows={field.kind === 'json' ? 7 : 4} spellCheck={false} value={editing.textFields[field.key] || ''} onChange={event => setTextField(field.key, event.target.value)} />
                   : <>
                     <input type="text" required={field.required} value={editing.data[field.key] || ''} onChange={event => setDataField(field.key, event.target.value)} />
-                    {field.kind === 'image' && <span className="admin-upload-control"><ImagePlus size={16} /><span>Upload to Firestore Storage</span><input type="file" accept="image/*" disabled={busy} onChange={event => uploadImage(field.key, event.target.files?.[0])} /></span>}
+                    {field.kind === 'image' && <span className="admin-upload-control"><ImagePlus size={16} /><span>Upload image</span><input type="file" accept="image/*" disabled={busy} onChange={event => uploadImage(field.key, event.target.files?.[0])} /></span>}
                   </>}
           </label>)}
           <label className="admin-field"><span>Display order</span><input type="number" value={editing.sortOrder} onChange={event => setEditing(current => ({ ...current, sortOrder: event.target.value }))} /></label>

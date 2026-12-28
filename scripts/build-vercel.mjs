@@ -52,8 +52,8 @@ if (process.env.OTTOCLICK_RELEASE === 'live-check' && (
 }
 if (!staging) {
   const project = process.env.VITE_FIREBASE_PROJECT_ID;
-  if (!project || project === 'ottoclick-staging' || project.startsWith('demo-') ||
-      firebaseBase !== `https://asia-south1-${project}.cloudfunctions.net` ||
+  if (project !== 'ottoclick-staging' || process.env.VERCEL_ENV !== 'production' ||
+      (firebaseBase && firebaseBase !== `https://asia-south1-${project}.cloudfunctions.net`) ||
       commerceEndpoint || process.env.VITE_FIREBASE_FUNCTIONS_URL) {
     throw new Error('Production requires matching Firebase web and Functions projects with no endpoint overrides.');
   }
@@ -61,9 +61,17 @@ if (!staging) {
 const commerce = commerceEndpoint ? httpsEndpoint(commerceEndpoint, 'OTTOCLICK_COMMERCE_FUNCTION_URL')
   : firebaseBase && firebaseBase + '/commerce';
 if (commerce) routes.push({ src: '^/api/commerce/?$', dest: commerce });
-else if (staging) routes.push({ src: '^/api/commerce/?$', dest: '/api/commerce' });
+else routes.push({ src: '^/api/commerce/?$', dest: '/api/commerce' });
 if (firebaseBase) {
   routes.push({ src: '^/api/inquiries/?$', dest: firebaseBase + '/inquiries' });
+} else {
+  const target = join(out, 'functions', 'api', 'inquiries.func');
+  await mkdir(target, { recursive: true });
+  await copyFile('scripts/inquiries.cjs', join(target, 'inquiries.cjs'));
+  await writeFile(join(target, '.vc-config.json'), JSON.stringify({
+    runtime: 'nodejs22.x', handler: 'inquiries.cjs', launcherType: 'Nodejs', shouldAddHelpers: false,
+  }));
+  routes.push({ src: '^/api/inquiries/?$', dest: '/api/inquiries' });
 }
 
 const redirects = new Map([...routeAliases, ...Object.entries(legacy)].map(([from, to]) => [from.replace(/\/$/, ''), to]));
@@ -119,7 +127,7 @@ await writeFile(join(statics, 'robots.txt'), robots);
 await writeFile(join(statics, '404.html'), pageHtml('/__ottoclick_missing__'));
 routes.push({ handle: 'filesystem' }, { src: '^/.*$', status: 404, dest: '/404.html' });
 await writeFile(join(out, 'config.json'), JSON.stringify({ version: 3, routes }, null, 2));
-if (!commerce && staging) {
+if (!commerce) {
   const entry = 'scripts/vercel-commerce.mjs';
   const target = join(out, 'functions', 'api', 'commerce.func');
   const { fileList } = await nodeFileTrace([entry]);
