@@ -1,4 +1,7 @@
+import { fireguardCategory, fireguardProduct } from './fireguard.js';
+
 export const productCategories = [
+  fireguardCategory,
   {
     id: "smart-touch-panels",
     name: "Smart Touch Panels",
@@ -135,6 +138,7 @@ export const productCategories = [
 ];
 
 export const productsData = [
+  fireguardProduct,
 
   /* =========================================================
      LUXE SERIES
