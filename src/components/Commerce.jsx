@@ -225,6 +225,7 @@ export function CheckoutPage({ product }) {
     <div className="commerce-panel">
       <h1>Checkout</h1>
       {quote?.payment_mode === 'test' && <p role="status"><strong>Razorpay Test Mode.</strong> No real payment will be collected.</p>}
+      {quote?.admin_only && <p role="status"><strong>Live payment preview.</strong> Only approved admins can place an order. Razorpay will charge the actual total.</p>}
       <div className="commerce-summary">
         <img src={product.image} alt="" />
         <div><h2>{product.title}</h2><p>{product.model || 'One item'}</p></div>

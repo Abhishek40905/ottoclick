@@ -3,12 +3,13 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
-import { createCommerceHandler } from './commerce.js';
+import { createCommerceHandler, isProductionProject } from './commerce.js';
 import { saveInquiry } from './inquiries.js';
 
 initializeApp();
 
 const region = 'asia-south1';
+const productionProject = defineString('OTTOCLICK_PRODUCTION_PROJECT', { default: '' });
 const keyId = defineSecret('RAZORPAY_KEY_ID');
 const keySecret = defineSecret('RAZORPAY_KEY_SECRET');
 const webhookSecret = defineSecret('RAZORPAY_WEBHOOK_SECRET');
@@ -18,8 +19,14 @@ const enquiryRecipient = defineString('ENQUIRY_RECIPIENT', { default: '' });
 export const commerce = onRequest({
   region, cors: true, maxInstances: 5, secrets: [keyId, keySecret, webhookSecret],
 }, async (req, res) => {
+  const project = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT;
+  const live = isProductionProject(project) && project === productionProject.value()
+    && process.env.FUNCTIONS_EMULATOR !== 'true';
+  if (!live && project !== 'ottoclick-staging' && process.env.FUNCTIONS_EMULATOR !== 'true') {
+    return res.status(503).json({ error: 'Checkout project is not configured.' });
+  }
   const handler = createCommerceHandler({
-    db: getFirestore(), auth: getAuth(),
+    db: getFirestore(), auth: getAuth(), live,
     env: {
       RAZORPAY_KEY_ID: keyId.value(),
       RAZORPAY_KEY_SECRET: keySecret.value(),

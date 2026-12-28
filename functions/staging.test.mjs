@@ -7,7 +7,7 @@ import { connectStorageEmulator, getStorage, getMetadata, ref, uploadBytes } fro
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore as getAdminDb } from 'firebase-admin/firestore';
-import { createCommerceHandler } from './commerce.js';
+import { createCommerceHandler, isProductionProject, PRODUCTION_PRICE } from './commerce.js';
 import { saveInquiry } from './inquiries.js';
 
 const projectId = 'demo-ottoclick';
@@ -110,6 +110,29 @@ try {
     fetcher: () => assert.fail('Live keys must never reach Razorpay from staging'),
   });
   const offerUrl = 'http://localhost/?action=offer&product=' + product;
+  assert.equal(isProductionProject('ottoclick-staging'), false);
+  assert.equal(isProductionProject(projectId), false);
+  const wrongMode = createCommerceHandler({ db, auth, env, live: true });
+  assert.deepEqual(await (await wrongMode(new Request(offerUrl))).json(), { offer: null });
+  const liveFixture = createCommerceHandler({
+    db, auth, live: true, adminOnly: true, env: { ...env, RAZORPAY_KEY_ID: 'rzp_live_fixture' },
+    fetcher: () => assert.fail('The live fixture must never make a network request'),
+  });
+  await offerRef.set({ active: false, unit_amount: PRODUCTION_PRICE });
+  assert.deepEqual(await (await liveFixture(new Request(offerUrl))).json(), { offer: null });
+  await offerRef.update({ active: true });
+  const liveOffer = (await (await liveFixture(new Request(offerUrl))).json()).offer;
+  assert.equal(liveOffer.payment_mode, 'live');
+  assert.equal(liveOffer.unit_amount, 69900);
+  assert.equal(liveOffer.unit_amount * liveOffer.max_quantity, 349500);
+  assert.equal(liveOffer.admin_only, true);
+  const denied = await liveFixture(new Request('http://localhost/?action=create-order', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + await owner.user.getIdToken() },
+    body: JSON.stringify({ ...order, expectedAmount: 349500 }),
+  }));
+  assert.equal(denied.status, 403);
+  assert.equal((await orderRef.get()).exists, false);
+  await offerRef.set({ active: true, unit_amount: price / 5 });
   assert.deepEqual(await (await unconfiguredHandler(new Request(offerUrl))).json(), { offer: null });
   assert.equal((await unconfiguredHandler(new Request('http://localhost/?action=create-order', {
     method: 'POST', body: JSON.stringify(order),

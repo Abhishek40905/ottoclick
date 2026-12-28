@@ -44,6 +44,20 @@ function httpsEndpoint(value, variable) {
 }
 
 const firebaseBase = functionsBase && httpsEndpoint(functionsBase, 'OTTOCLICK_FUNCTIONS_BASE_URL');
+if (process.env.OTTOCLICK_RELEASE === 'live-check' && (
+  process.env.VERCEL_ENV !== 'preview' || process.env.VERCEL_GIT_COMMIT_REF !== 'preview/fireguard-live' ||
+  firebaseBase || commerceEndpoint || process.env.VITE_FIREBASE_FUNCTIONS_URL
+)) {
+  throw new Error('Live checkout preview requires the dedicated branch and local Vercel payment function.');
+}
+if (!staging) {
+  const project = process.env.VITE_FIREBASE_PROJECT_ID;
+  if (!project || project === 'ottoclick-staging' || project.startsWith('demo-') ||
+      firebaseBase !== `https://asia-south1-${project}.cloudfunctions.net` ||
+      commerceEndpoint || process.env.VITE_FIREBASE_FUNCTIONS_URL) {
+    throw new Error('Production requires matching Firebase web and Functions projects with no endpoint overrides.');
+  }
+}
 const commerce = commerceEndpoint ? httpsEndpoint(commerceEndpoint, 'OTTOCLICK_COMMERCE_FUNCTION_URL')
   : firebaseBase && firebaseBase + '/commerce';
 if (commerce) routes.push({ src: '^/api/commerce/?$', dest: commerce });

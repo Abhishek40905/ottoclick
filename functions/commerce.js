@@ -1,5 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-const FIREGUARD_SLUG = 'ottoclick-fireguard';
+export const FIREGUARD_SLUG = 'ottoclick-fireguard';
+export const PRODUCTION_PRICE = 69900;
+export function isProductionProject(id) {
+  return typeof id === 'string' && /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(id)
+    && !id.startsWith('demo-') && id !== 'ottoclick-staging';
+}
 const MAX_QUANTITY = 5;
 const FIREGUARD_TITLE = 'Ottoclick Fireguard';
 const orderColumns = ['id', 'product_slug', 'product_title', 'quantity', 'unit_amount', 'amount', 'currency', 'created_at', 'paid_at'];
@@ -71,9 +76,11 @@ function shippingAddress(input) {
   return address;
 }
 
-export function createCommerceHandler({ db, auth, env = process.env, fetcher = fetch }) {
+export function createCommerceHandler({ db, auth, env = process.env, fetcher = fetch, live = false, adminOnly = false }) {
   const { RAZORPAY_KEY_ID: keyId, RAZORPAY_KEY_SECRET: keySecret, RAZORPAY_WEBHOOK_SECRET: webhookSecret } = env;
-  const configured = /^rzp_test_[a-zA-Z0-9]+$/.test(keyId || '') &&
+  const paymentMode = live ? 'live' : 'test';
+  const keyPattern = live ? /^rzp_live_[a-zA-Z0-9]+$/ : /^rzp_test_[a-zA-Z0-9]+$/;
+  const configured = keyPattern.test(keyId || '') &&
     Boolean(keySecret?.trim() && webhookSecret?.trim());
   const orders = db.collection('store_orders');
 
@@ -87,6 +94,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       fail(401, 'Sign in again to continue.');
     }
     if (!token.email || token.email_verified !== true) fail(401, 'Sign in with a verified email to continue.');
+    if (adminOnly && token.admin !== true) fail(403, 'This live payment preview requires an approved admin account.');
     return token;
   }
 
@@ -107,9 +115,10 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
   async function offer(slug) {
     if (slug !== FIREGUARD_SLUG) return null;
     const selected = (await db.collection('store_offers').doc(slug).get()).data();
-    if (!selected?.active || !Number.isInteger(selected.unit_amount)
+    if (adminOnly && selected?.unit_amount !== PRODUCTION_PRICE) return null;
+    if (selected?.active !== true || !Number.isInteger(selected.unit_amount)
         || selected.unit_amount < 100 || selected.unit_amount > 100000000) return null;
-    return { product_slug: slug, unit_amount: selected.unit_amount, title: FIREGUARD_TITLE, payment_mode: 'test', max_quantity: MAX_QUANTITY };
+    return { product_slug: slug, unit_amount: selected.unit_amount, title: FIREGUARD_TITLE, payment_mode: paymentMode, max_quantity: MAX_QUANTITY, admin_only: adminOnly };
   }
 
   async function markPaid(ref, payment) {
@@ -163,6 +172,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       const existing = (await ref.get()).data();
       if (existing) {
         if (existing.user_id !== user.uid || existing.product_slug !== FIREGUARD_SLUG || existing.paid_at ||
+            (existing.payment_mode ?? 'test') !== paymentMode ||
             (existing.quantity ?? 1) !== quantity || existing.amount !== body.expectedAmount) {
           fail(409, 'This checkout reference cannot be reused.');
         }
@@ -177,7 +187,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       try {
         await ref.create({
           id: body.id, user_id: user.uid, customer_email: user.email, product_slug: body.product,
-          product_title: selected.title, quantity, unit_amount: selected.unit_amount, amount, shipping_address: address,
+          product_title: selected.title, quantity, unit_amount: selected.unit_amount, amount, payment_mode: paymentMode, shipping_address: address,
           currency: 'INR', created_at: new Date().toISOString(), paid_at: null,
           razorpay_order_id: null, razorpay_payment_id: null,
         });
