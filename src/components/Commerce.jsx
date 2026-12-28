@@ -98,7 +98,7 @@ function OrderHistory({ session }) {
     {!!history.orders?.length && <ul className="commerce-orders">
       {history.orders.map(order => <li key={order.id}>
         <div>
-          <a href={productHref(order.product_slug)}>{order.product_title}</a>
+          <a href={productHref(order.product_slug)}>{order.product_title} × {order.quantity ?? 1}</a>
           <small>{date.format(new Date(order.created_at))} · Order {order.id}</small>
         </div>
         <div><strong>{formatPrice(order.amount)}</strong><small>{order.paid_at ? 'Paid' : 'Awaiting payment confirmation'}</small></div>
@@ -119,7 +119,9 @@ export function AccountPage() {
   </section>;
 }
 
-function DeliveryForm({ product, session, amount }) {
+function DeliveryForm({ product, session, quote }) {
+  const [quantity, setQuantity] = useState(1);
+  const amount = quote.unit_amount * quantity;
   const [state, setState] = useState('ready');
   const [message, setMessage] = useState('');
   const [order, setOrder] = useState(null);
@@ -135,7 +137,7 @@ function DeliveryForm({ product, session, amount }) {
       const Razorpay = await loadRazorpay();
       const paymentOrder = order || { ...await commerceRequest('create-order', {
         session,
-        body: { id: crypto.randomUUID(), product: product.slug, expectedAmount: amount, shipping },
+        body: { id: crypto.randomUUID(), product: product.slug, quantity, expectedAmount: amount, shipping },
       }), recipient: shipping.name, phone: shipping.phone };
       setOrder(paymentOrder);
 
@@ -147,7 +149,7 @@ function DeliveryForm({ product, session, amount }) {
         amount: paymentOrder.amount,
         currency: paymentOrder.currency,
         name: 'Ottoclick',
-        description: product.title,
+        description: `${product.title} × ${quantity}`,
         prefill: { name: paymentOrder.recipient, contact: paymentOrder.phone, email: session.email },
         theme: { color: '#3e3881' },
         modal: { ondismiss: () => {
@@ -188,6 +190,14 @@ function DeliveryForm({ product, session, amount }) {
   }
 
   return <form className="commerce-stack" onSubmit={pay}>
+    <div className="commerce-row commerce-quantity">
+      <label>Quantity
+        <select value={quantity} disabled={busy || Boolean(order)} onChange={event => setQuantity(Number(event.target.value))}>
+          {Array.from({ length: quote.max_quantity ?? 1 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+        </select>
+      </label>
+      <div className="commerce-total" aria-live="polite"><small>Total</small><strong>{formatPrice(amount)}</strong></div>
+    </div>
     <fieldset className="commerce-fields" disabled={Boolean(order) || busy}>
       <legend>Delivery information</legend>
       <label>Full name<input name="name" autoComplete="shipping name" defaultValue={session.displayName || ''} maxLength={100} required /></label>
@@ -218,13 +228,13 @@ export function CheckoutPage({ product }) {
       <div className="commerce-summary">
         <img src={product.image} alt="" />
         <div><h2>{product.title}</h2><p>{product.model || 'One item'}</p></div>
-        {quote && <div className="commerce-total"><small>Total</small><strong>{formatPrice(quote.unit_amount)}</strong></div>}
+        {quote && <div className="commerce-total"><small>Price per unit</small><strong>{formatPrice(quote.unit_amount)}</strong></div>}
       </div>
       {!result ? <p role="status">Checking availability…</p>
         : result.error ? <p className="commerce-error" role="alert">{result.error}</p>
           : !quote ? <p>Online purchase is unavailable for this product. <a href={`/contact-us/?product=${encodeURIComponent(product.title)}`}>Request a quote</a></p>
             : loading ? <p role="status">Checking your sign-in…</p>
-              : session ? <DeliveryForm key={session.uid} product={product} session={session} amount={quote.unit_amount} />
+              : session ? <DeliveryForm key={session.uid} product={product} session={session} quote={quote} />
                 : <GoogleSignIn />}
     </div>
   </section>;

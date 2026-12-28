@@ -37,7 +37,7 @@ export default function AdminOrders({ session }) {
         const address = order.shipping_address ?? {};
         return <article className="admin-record-row admin-order-row" key={order.id}>
           <div className="admin-record-copy">
-            <h3>{order.product_title} · {formatPrice(order.amount)}</h3>
+            <h3>{order.product_title} × {order.quantity ?? 1} · {formatPrice(order.amount)}</h3>
             <p>{order.customer_email} · {date.format(new Date(order.created_at))}</p>
             <p>Order {order.id}</p>
             <details>

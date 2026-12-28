@@ -1,7 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 const FIREGUARD_SLUG = 'ottoclick-fireguard';
+const MAX_QUANTITY = 5;
 const FIREGUARD_TITLE = 'Ottoclick Fireguard';
-const orderColumns = ['id', 'product_slug', 'product_title', 'amount', 'currency', 'created_at', 'paid_at'];
+const orderColumns = ['id', 'product_slug', 'product_title', 'quantity', 'unit_amount', 'amount', 'currency', 'created_at', 'paid_at'];
 const projectHistory = order => Object.fromEntries(orderColumns.map(key => [key, order[key] ?? null]));
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const orderIdPattern = /^order_[a-zA-Z0-9]+$/;
@@ -108,7 +109,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
     const selected = (await db.collection('store_offers').doc(slug).get()).data();
     if (!selected?.active || !Number.isInteger(selected.unit_amount)
         || selected.unit_amount < 100 || selected.unit_amount > 100000000) return null;
-    return { product_slug: slug, unit_amount: selected.unit_amount, title: FIREGUARD_TITLE, payment_mode: 'test' };
+    return { product_slug: slug, unit_amount: selected.unit_amount, title: FIREGUARD_TITLE, payment_mode: 'test', max_quantity: MAX_QUANTITY };
   }
 
   async function markPaid(ref, payment) {
@@ -153,11 +154,16 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       const user = await customer(request);
       const body = parseBody(await requestBody(request));
       if (body.product !== FIREGUARD_SLUG) fail(404, 'Online checkout is available for Ottoclick Fireguard.');
+      const quantity = body.quantity === undefined ? 1 : body.quantity;
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
+        fail(400, `Choose between 1 and ${MAX_QUANTITY} Fireguards.`);
+      }
       if (typeof body.id !== 'string' || !uuidPattern.test(body.id)) fail(400, 'Invalid checkout reference.');
       const ref = orders.doc(body.id);
       const existing = (await ref.get()).data();
       if (existing) {
-        if (existing.user_id !== user.uid || existing.product_slug !== FIREGUARD_SLUG || existing.paid_at) {
+        if (existing.user_id !== user.uid || existing.product_slug !== FIREGUARD_SLUG || existing.paid_at ||
+            (existing.quantity ?? 1) !== quantity || existing.amount !== body.expectedAmount) {
           fail(409, 'This checkout reference cannot be reused.');
         }
         if (!existing.razorpay_order_id) fail(409, 'This checkout attempt is incomplete. Start a new attempt.');
@@ -165,12 +171,13 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       }
       const selected = await offer(body.product);
       if (!selected) fail(404, 'This product is available by quote.');
-      if (body.expectedAmount !== selected.unit_amount) fail(409, 'The price changed. Reload checkout to confirm the new total.');
+      const amount = selected.unit_amount * quantity;
+      if (body.expectedAmount !== amount) fail(409, 'The price changed. Reload checkout to confirm the new total.');
       const address = shippingAddress(body.shipping);
       try {
         await ref.create({
           id: body.id, user_id: user.uid, customer_email: user.email, product_slug: body.product,
-          product_title: selected.title, amount: selected.unit_amount, shipping_address: address,
+          product_title: selected.title, quantity, unit_amount: selected.unit_amount, amount, shipping_address: address,
           currency: 'INR', created_at: new Date().toISOString(), paid_at: null,
           razorpay_order_id: null, razorpay_payment_id: null,
         });
@@ -179,13 +186,13 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
         throw error;
       }
       const gatewayOrder = await razorpay('orders', {
-        amount: selected.unit_amount, currency: 'INR', receipt: body.id,
+        amount, currency: 'INR', receipt: body.id,
       });
-      if (!orderIdPattern.test(gatewayOrder.id || '') || gatewayOrder.amount !== selected.unit_amount || gatewayOrder.currency !== 'INR') {
+      if (!orderIdPattern.test(gatewayOrder.id || '') || gatewayOrder.amount !== amount || gatewayOrder.currency !== 'INR') {
         fail(502, 'Razorpay returned an unexpected order.');
       }
       await ref.update({ razorpay_order_id: gatewayOrder.id });
-      return { orderId: body.id, gatewayOrderId: gatewayOrder.id, amount: selected.unit_amount, currency: 'INR', keyId };
+      return { orderId: body.id, gatewayOrderId: gatewayOrder.id, amount, currency: 'INR', keyId };
     }],
     'verify-payment': ['POST', async request => {
       if (!configured) fail(503, 'Payment verification is unavailable.');

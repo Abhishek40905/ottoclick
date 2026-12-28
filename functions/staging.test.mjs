@@ -82,7 +82,7 @@ async function call(action, user, body, headers = {}) {
 
 try {
   const [owner, other, admin] = await Promise.all([client('owner'), client('other'), client('admin', true)]);
-  await offerRef.set({ unit_amount: price, active: true });
+  await offerRef.set({ unit_amount: price / 5, active: true });
   await publishedRef.set({ is_published: true, title: 'Published' });
   await draftRef.set({ is_published: false, title: 'Draft' });
   assert((await getDocs(query(collection(other.store, 'site_content'), where('is_published', '==', true)))).size >= 1);
@@ -96,10 +96,15 @@ try {
   assert.equal((await getMetadata(ref(other.storage, mediaPath))).contentType, 'image/png');
 
   const shipping = { name: 'Staging Fixture', phone: '9876543210', address: 'Fixture Road', city: 'Kanpur', state: 'UP', pin: '208024' };
-  const order = { id, product, expectedAmount: price, shipping };
+  const order = { id, product, quantity: 5, expectedAmount: price, shipping };
   const offer = (await (await call('offer')).json()).offer;
   assert.equal(offer.payment_mode, 'test');
-  assert.equal(offer.unit_amount, price);
+  assert.equal(offer.unit_amount, price / 5);
+  assert.equal(offer.max_quantity, 5);
+  for (const quantity of [0, 6, 1.5, '2', null]) {
+    assert.equal((await call('create-order', owner.user, { ...order, quantity })).status, 400);
+  }
+  assert.equal((await call('create-order', owner.user, { ...order, expectedAmount: price / 5 })).status, 409);
   const unconfiguredHandler = createCommerceHandler({
     db, auth, env: { ...env, RAZORPAY_KEY_ID: 'rzp_live_fixture' },
     fetcher: () => assert.fail('Live keys must never reach Razorpay from staging'),
@@ -115,6 +120,8 @@ try {
   assert.equal((await call('create-order', owner.user, order)).status, 200);
   assert.equal((await call('create-order', owner.user, order)).status, 200);
   assert.equal(gatewayOrders, 1);
+  assert.equal((await call('create-order', owner.user, { ...order, quantity: 1 })).status, 409);
+  assert.equal((await orderRef.get()).data().unit_amount, price / 5);
   const orderIn = user => doc(user.store, 'store_orders', id);
   assert((await getDoc(orderIn(owner))).exists());
   assert((await getDoc(orderIn(admin))).exists());
@@ -151,6 +158,8 @@ try {
   assert.equal((await call('webhook', null, event, hookHeaders)).status, 200);
   const history = (await (await call('orders', owner.user)).json()).orders.find(row => row.id === id);
   assert(history.paid_at);
+  assert.equal(history.quantity, 5);
+  assert.equal(history.amount, price);
   assert.equal(history.customer_email, undefined);
 
   const request = {
