@@ -21,7 +21,7 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({
 })[c]);
 const redirect = (src, destination) => ({ src, methods, status: 301, headers: { Location: destination } });
 const paths = new Set([
-  ...getRenderablePaths(), '/admin/', '/account/', '/checkout/ottoclick-fireguard/',
+  ...getRenderablePaths(), '/admin/', '/checkout/ottoclick-fireguard/',
 ]);
 const livePaths = Array.from(liveSitemap.matchAll(/<loc>([^<]+)<\/loc>/g), result => new URL(result[1]).pathname);
 const missing = livePaths.filter(path => !paths.has(path));
@@ -33,6 +33,7 @@ await cp('dist', statics, { recursive: true });
 const routes = [
   ...(staging ? [{ src: '^/.*$', headers: { 'X-Robots-Tag': 'noindex, follow' }, continue: true }] : []),
   redirect('^/(?:wp-sitemap|sitemap_index)\\.xml$', '/sitemap.xml'),
+  redirect('^/account/?$', '/product/ottoclick-fireguard/'),
 ];
 
 function httpsEndpoint(value, variable) {

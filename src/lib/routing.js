@@ -93,10 +93,6 @@ export function resolveRoute(input = '/', { products = productsData, blogs = blo
     return { route: 'admin', pathname, canonicalPath: '/admin/', slug: null, status: 200 };
   }
 
-  if (path === '/account/') {
-    return { route: 'account', pathname, canonicalPath: '/account/', slug: null, status: 200 };
-  }
-
   const faqAlias = /^\/faqs?\/(?:home|home-automation|hotel-automation|institutional-automation|industrial-automation)\/$/;
   if (faqAlias.test(path)) {
     return { route: 'faqs', pathname, canonicalPath: '/faqs/', slug: null, status: 200 };

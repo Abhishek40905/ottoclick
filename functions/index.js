@@ -5,6 +5,7 @@ import { defineSecret, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
 import { createCommerceHandler, isProductionProject } from './commerce.js';
 import { saveInquiry } from './inquiries.js';
+export { deliverFireguardReceipt } from './fireguardReceipt.js';
 
 initializeApp();
 

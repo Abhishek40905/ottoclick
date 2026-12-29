@@ -11,6 +11,7 @@ const orderColumns = ['id', 'product_slug', 'product_title', 'quantity', 'unit_a
 const projectHistory = order => Object.fromEntries(orderColumns.map(key => [key, order[key] ?? null]));
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const orderIdPattern = /^order_[a-zA-Z0-9]+$/;
+const receiptEmailPattern = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 const paymentIdPattern = /^pay_[a-zA-Z0-9]+$/;
 
 class CommerceError extends Error {
@@ -139,6 +140,21 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       }
       if (payment.status !== 'captured' || payment.captured !== true) return 'pending';
       transaction.update(ref, { paid_at: new Date().toISOString(), razorpay_payment_id: payment.id });
+      if (live && order.receipt_email) {
+        const total = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(order.amount / 100);
+        transaction.create(db.collection('fireguard_receipts').doc(ref.id), {
+          to: [order.receipt_email],
+          message: {
+            subject: 'Your Ottoclick Fireguard purchase is confirmed',
+            text: [
+              'Thank you for purchasing Ottoclick Fireguard.',
+              `Order: ${ref.id}`,
+              `Quantity: ${order.quantity}`,
+              `Amount paid: ${total}`,
+            ].join('\n'),
+          },
+        });
+      }
       return 'paid';
     });
   }
@@ -160,6 +176,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       return { offer: configured ? await offer(url.searchParams.get('product')) : null };
     }],
     orders: ['GET', async request => {
+      if (phoneCheckout) fail(404, 'Customer order history is unavailable.');
       const user = await customer(request);
       const own = orders.where('user_id', '==', user.uid);
       const snapshot = await (live ? own : own.orderBy('created_at', 'desc').limit(50)).get();
@@ -185,12 +202,18 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
         fail(400, `Choose between 1 and ${MAX_QUANTITY} Fireguards.`);
       }
       if (typeof body.id !== 'string' || !uuidPattern.test(body.id)) fail(400, 'Invalid checkout reference.');
+      const receiptEmail = typeof body.email === 'string' ? body.email.trim() : null;
+      if ((phoneCheckout || body.email !== undefined) &&
+          (!receiptEmail || receiptEmail.length > 254 || !receiptEmailPattern.test(receiptEmail))) {
+        fail(400, 'Enter a valid email address for your purchase confirmation.');
+      }
       const ref = orders.doc(body.id);
       const existing = (await ref.get()).data();
       if (existing) {
         if (existing.user_id !== user.uid || existing.product_slug !== FIREGUARD_SLUG || existing.paid_at ||
             (existing.payment_mode ?? 'test') !== paymentMode ||
-            (existing.quantity ?? 1) !== quantity || existing.amount !== body.expectedAmount) {
+            (existing.quantity ?? 1) !== quantity || existing.amount !== body.expectedAmount ||
+            (receiptEmail && existing.receipt_email !== receiptEmail)) {
           fail(409, 'This checkout reference cannot be reused.');
         }
         if (!existing.razorpay_order_id) fail(409, 'This checkout attempt is incomplete. Start a new attempt.');
@@ -204,6 +227,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       try {
         await ref.create({
           id: body.id, user_id: user.uid, customer_email: user.email_verified === true ? user.email : null,
+          ...(receiptEmail && { receipt_email: receiptEmail }),
           ...(phoneCheckout && { customer_phone: user.phone_number }), product_slug: body.product,
           product_title: selected.title, quantity, unit_amount: selected.unit_amount, amount, payment_mode: paymentMode, shipping_address: address,
           currency: 'INR', created_at: new Date().toISOString(), paid_at: null,

@@ -19,7 +19,6 @@ const sitePages = {
   'solution-institutional': ['/institutional-automation/', 'Institutional & Building Automation | Ottoclick', 'Manage lighting, energy and access across campuses, hospitals, offices and public buildings with Ottoclick automation.'],
   'solution-industrial': ['/industrial-automation/', 'Industrial Automation in Kanpur & Uttar Pradesh | Ottoclick', 'Improve plant monitoring, efficiency and safety with Ottoclick industrial automation, IoT integration and controls.'],
   faqs: ['/faqs/', 'Automation FAQs for Kanpur & Uttar Pradesh | Ottoclick', 'Find answers to common questions about Ottoclick smart home, hotel, industrial and institutional automation services, installation and warranties.'],
-  account: ['/account/', 'My Account | Ottoclick', 'Sign in to your Ottoclick customer account and view your orders.'],
   checkout: ['/checkout/', 'Checkout | Ottoclick', 'Review and pay for your Ottoclick order.'],
 };
 
@@ -112,7 +111,7 @@ export function getPageSeo(pathname, content = defaultSeoContent) {
 
   return {
     title, description: summary, canonical, image, status,
-    robots: admin || route === 'account' || route === 'checkout' || status === 404 ? 'noindex, follow' : 'index, follow',
+    robots: admin || route === 'checkout' || status === 404 ? 'noindex, follow' : 'index, follow',
     openGraphType: article ? 'article' : 'website',
     structuredData: graph.length ? { '@context': 'https://schema.org', '@graph': graph } : null,
   };

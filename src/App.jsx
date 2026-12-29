@@ -17,7 +17,7 @@ import {
 import { HeroSlideshow, aboutSlides } from './components/HeroSlideshow.jsx';
 import { FaqSection, FaqsPage } from './components/FaqSection.jsx';
 import AdminPanel from './components/AdminPanel.jsx';
-import { AccountLink, AccountPage, CheckoutPage } from './components/Commerce.jsx';
+import { CheckoutPage } from './components/Commerce.jsx';
 import FireguardPage from './components/FireguardPage.jsx';
 import { FIREGUARD_SLUG, fireguardProduct } from './data/fireguard.js';
 import { resolveRoute } from './lib/routing.js';
@@ -197,7 +197,6 @@ function Navbar({ onSearchOpen }) {
       </div>
       <div className="nav-right">
         <button type="button" className="nav-search-trigger" aria-label="Open search" onClick={onSearchOpen}><Search size={16} /></button>
-        <AccountLink />
         <Button href="/contact-us/" className="nav-cta">Get a Consultation <ArrowRight size={14} /></Button>
       </div>
       <button className="menu-toggle" aria-label="Toggle menu" onClick={() => setOpen(!open)}>{open ? <X /> : <Menu />}</button>
@@ -2117,7 +2116,6 @@ export default function App({ path = '/' }) {
   const page = route === 'about' ? <AboutPage />
     : route === 'solutions' ? <SolutionsPage />
     : route === 'admin' ? null
-    : route === 'account' ? <AccountPage />
     : route === 'checkout' ? <CheckoutPage product={fireguardProduct} />
     : route === 'privacy' ? <PrivacyPage />
     : route === 'solution-home' ? <SolutionDetailPage variant="home" />

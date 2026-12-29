@@ -24,7 +24,7 @@
 .commerce-panel button { cursor: pointer; }
 .commerce-panel button:disabled { opacity: .65; cursor: wait; }
 .commerce-stack { display: grid; gap: 16px; justify-items: start; }
-.commerce-stack > .commerce-row, .commerce-stack > .commerce-orders { width: 100%; }
+.commerce-stack > .commerce-row { width: 100%; }
 .commerce-row, .commerce-purchase { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .commerce-row { justify-content: space-between; }
 .commerce-purchase { margin: 18px 0; }
@@ -43,9 +43,6 @@
 .commerce-wide { grid-column: 1 / -1; }
 .commerce-fields input, .commerce-fields textarea { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: #fbfaff; font: inherit; }
 .commerce-fields textarea { resize: vertical; }
-.commerce-orders { list-style: none; margin: 0; padding: 0; }
-.commerce-orders li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-.commerce-orders small { display: block; margin-top: 4px; color: var(--muted); }
 
 @media (max-width: 540px) {
   .commerce-fields { grid-template-columns: 1fr; }
