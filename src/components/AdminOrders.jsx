@@ -53,6 +53,7 @@ export default function AdminOrders({ session }) {
         return <article className="admin-record-row admin-order-row" key={order.id}>
           <div className="admin-record-copy">
             <h3>{order.product_title} × {order.quantity ?? 1} · {formatPrice(order.amount)}</h3>
+            {order.purchase_type === 'individual' && <p>{order.quantity === 1 ? 'Individual unit' : 'Individual units'}</p>}
             {order.pack_size > 1 && <p>{order.pack_count} {order.pack_count === 1 ? 'pack' : 'packs'} of {order.pack_size}</p>}
             <p>{order.receipt_email || order.customer_email || order.customer_phone || address.phone} · {date.format(new Date(order.created_at))}</p>
             <p>Order {order.id}</p>

@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createCommerceHandler, PRODUCTION_PRICE } from '../functions/commerce.js';
+let settings = { active: true, unit_amount: PRODUCTION_PRICE };
+const orders = new Map();
+let charged = [];
+const db = {
+  collection: (name) => ({
+    doc: (id) => ({
+      get: async () => ({ data: () => (name === 'live_store_offers' ? settings : orders.get(id)) }),
+      create: async (data) => orders.set(id, data),
+      update: async (data) => Object.assign(orders.get(id), data),
+    }),
+  }),
+};
+const handler = createCommerceHandler({
+  db,
+  live: true,
+  phoneCheckout: true,
+  auth: {
+    verifyIdToken: async () => ({
+      uid: 'fixture',
+      phone_number: '+919000000123',
+      firebase: { sign_in_provider: 'phone' },
+    }),
+  },
+  env: {
+    RAZORPAY_KEY_ID: 'rzp_live_fixture',
+    RAZORPAY_KEY_SECRET: 'fixture-key',
+    RAZORPAY_WEBHOOK_SECRET: 'fixture-hook',
+  },
+  fetcher: async (_url, req) => {
+    const { amount } = JSON.parse(req.body);
+    charged.push(amount);
+    return Response.json({ id: 'order_example', amount, currency: 'INR' });
+  },
+});
+const execute = (action, body) =>
+  handler(
+    new Request('https://example.com/?' + new URLSearchParams({ action, product: 'ottoclick-fireguard' }), {
+      method: body ? 'POST' : 'GET',
+      headers: { authorization: 'Bearer fixture' },
+      body: body && JSON.stringify(body),
+    }),
+  );
+const payload = (quantity, expectedAmount) => ({
+  product: 'ottoclick-fireguard',
+  id: randomUUID(),
+  quantity,
+  expectedAmount,
+  email: 'buyer@example.com',
+  shipping: {
+    name: 'Buyer',
+    phone: '9000000123',
+    address: 'Example Street',
+    city: 'Kanpur',
+    state: 'UP',
+    pin: '208024',
+  },
+});
+assert.equal((await (await execute('offer')).json()).offer.unit_amount, 69900);
+const old = payload(3, 209700);
+assert.equal((await execute('create-order', old)).status, 200);
+settings = { active: true, unit_amount: 79900, pack_amounts: { 1: 79900, 2: 114900, 5: 299900 } };
+const { offer } = await (await execute('offer')).json();
+assert.deepEqual(
+  offer.individual_options.map((item) => item.amount),
+  [79900, 159800, 239700, 319600, 399500],
+);
+assert.equal((await execute('create-order', old)).status, 200);
+for (const [purchaseType, prices] of [
+  [
+    'individual',
+    [
+      [1, 79900],
+      [2, 159800],
+      [3, 239700],
+      [4, 319600],
+      [5, 399500],
+    ],
+  ],
+  [
+    'pack',
+    [
+      [2, 114900],
+      [5, 299900],
+    ],
+  ],
+]) {
+  for (const [quantity, amount] of prices) {
+    const request = { ...payload(quantity, amount), purchaseType };
+    const response = await execute('create-order', request);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).amount, amount);
+    const order = orders.get(request.id);
+    assert.equal(order.amount, amount);
+    assert.equal(order.quantity, quantity);
+    assert.equal(order.purchase_type, purchaseType);
+    assert.equal(order.pack_size, purchaseType === 'pack' ? quantity : undefined);
+    assert.equal(order.pack_count, purchaseType === 'pack' ? 1 : undefined);
+    assert.equal((await execute('create-order', request)).status, 200);
+    const switched = { ...request, purchaseType: purchaseType === 'pack' ? 'individual' : 'pack' };
+    assert.equal((await execute('create-order', switched)).status, 409);
+  }
+}
+for (const quantity of [0, 6, 2.5, '2']) {
+  assert.equal(
+    (await execute('create-order', { ...payload(quantity, 79900), purchaseType: 'individual' })).status,
+    400,
+  );
+}
+for (const [purchaseType, quantity, amount, status] of [
+  ['pack', 1, 79900, 400],
+  ['pack', 3, 239700, 400],
+  ['pack', 4, 229800, 400],
+  ['other', 2, 114900, 400],
+  ['individual', 2, 114900, 409],
+  ['individual', 5, 299900, 409],
+  ['pack', 2, 159800, 409],
+  ['pack', 5, 399500, 409],
+])
+  assert.equal((await execute('create-order', { ...payload(quantity, amount), purchaseType })).status, status);
+assert.equal((await execute('create-order', payload(2, 114900))).status, 200);
+assert.deepEqual(charged, [209700, 79900, 159800, 239700, 319600, 399500, 114900, 299900, 114900]);
+settings = { active: true, unit_amount: 79900, pack_amounts: { 1: 79900, 2: 114900 } };
+assert.equal((await (await execute('offer')).json()).offer, null);
+console.log('All seven prices, order details, retries, legacy checkout, and invalid selections passed.');

@@ -37,13 +37,22 @@
 .commerce-total { display: grid; margin-left: auto; text-align: right; }
 .fireguard-packs { flex: 0 0 100%; min-width: 0; border: 0; padding: 0; }
 .fireguard-packs legend { margin-bottom: 8px; font-weight: 650; }
-.fireguard-pack-options { display: flex; flex-wrap: wrap; gap: 8px; }
-.fireguard-pack { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.fireguard-pack-options { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
+.fireguard-pack { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-size: 14px; }
+.fireguard-individual { flex-wrap: wrap; justify-content: space-between; cursor: default; }
+.fireguard-individual label { display: flex; gap: 8px; align-items: center; flex: 1 0 auto; cursor: pointer; }
 .fireguard-pack:has(input:checked) { border-color: var(--purple); background: #f4f0ff; }
 .fireguard-pack input { accent-color: var(--purple); }
 .fireguard-pack strong { display: block; font-size: 17px; }
-.fireguard-buy-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.fireguard-stepper { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 10px; }
+.fireguard-buy-row { display: flex; width: 100%; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.fireguard-buy-row span { font-size: 14px; color: var(--muted); }
+.fireguard-buy-row strong { display: block; }
+.fireguard-stepper { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 10px; background: white; }
+@media (max-width: 400px) {
+  .fireguard-pack { padding: 8px; gap: 6px; }
+  .fireguard-pack strong { font-size: 15px; }
+  .fireguard-buy-row strong { font-size: 17px; }
+}
 .fireguard-stepper button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 8px; color: var(--purple); background: transparent; cursor: pointer; }
 .fireguard-stepper button:not(:disabled):hover { background: #f4f0ff; }
 .fireguard-stepper button:disabled { opacity: .4; cursor: default; }

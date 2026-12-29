@@ -136,6 +136,10 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
     return {
       product_slug: slug, unit_amount: selected.unit_amount, title: FIREGUARD_TITLE,
       payment_mode: paymentMode, max_quantity: MAX_QUANTITY, admin_only: adminOnly,
+      individual_options: Array.from({ length: MAX_QUANTITY }, (_, index) => ({
+        quantity: index + 1, amount: selected.unit_amount * (index + 1),
+      })),
+      // Keep the single-unit entry for checkout pages opened before the update.
       ...(packs && { pack_options: packs }),
     };
   }
@@ -164,6 +168,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
               'Thank you for purchasing Ottoclick Fireguard.',
               `Order: ${ref.id}`,
               `Quantity: ${order.quantity}`,
+              ...(order.purchase_type ? [order.purchase_type === 'pack' ? `Pack of ${order.pack_size}` : 'Individual units'] : []),
               `Amount paid: ${total}`,
             ].join('\n'),
           },
@@ -217,6 +222,10 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
         fail(400, `Choose between 1 and ${MAX_QUANTITY} Fireguards.`);
       }
+      const { purchaseType } = body;
+      if (purchaseType !== undefined && !['individual', 'pack'].includes(purchaseType)) {
+        fail(400, 'Choose individual units or a pack.');
+      }
       if (typeof body.id !== 'string' || !uuidPattern.test(body.id)) fail(400, 'Invalid checkout reference.');
       const receiptEmail = typeof body.email === 'string' ? body.email.trim() : null;
       if ((phoneCheckout || body.email !== undefined) &&
@@ -228,6 +237,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       if (existing) {
         if (existing.user_id !== user.uid || existing.product_slug !== FIREGUARD_SLUG || existing.paid_at ||
             (existing.payment_mode ?? 'test') !== paymentMode ||
+            (purchaseType !== undefined && purchaseType !== (existing.purchase_type ?? (existing.pack_size > 1 ? 'pack' : 'individual'))) ||
             (existing.quantity ?? 1) !== quantity || existing.amount !== body.expectedAmount ||
             (receiptEmail && existing.receipt_email !== receiptEmail)) {
           fail(409, 'This checkout reference cannot be reused.');
@@ -237,9 +247,12 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       }
       const selected = await offer(body.product);
       if (!selected) fail(404, 'This product is available by quote.');
-      const pack = selected.pack_options?.find(option => option.quantity === quantity);
-      const amount = selected.pack_options ? pack?.amount : selected.unit_amount * quantity;
-      if (amount === undefined) fail(400, 'This quantity is currently unavailable.');
+      // Older clients only sent quantity for single units and fixed packs.
+      const type = purchaseType ?? (selected.pack_options && quantity > 1 ? 'pack' : 'individual');
+      const options = type === 'pack' ? selected.pack_options : selected.individual_options;
+      const option = options?.find(item => item.quantity === quantity && (type !== 'pack' || item.pack_size > 1));
+      if (!option) fail(400, 'This purchase option is currently unavailable.');
+      const { amount } = option;
       if (body.expectedAmount !== amount) fail(409, 'The price changed. Reload checkout to confirm the new total.');
       const address = shippingAddress(body.shipping);
       try {
@@ -247,8 +260,8 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
           id: body.id, user_id: user.uid, customer_email: user.email_verified === true ? user.email : null,
           ...(receiptEmail && { receipt_email: receiptEmail }),
           ...(phoneCheckout && { customer_phone: user.phone_number }), product_slug: body.product,
-          product_title: selected.title, quantity,
-          ...(pack && { pack_size: pack.pack_size, pack_count: pack.pack_count }),
+          product_title: selected.title, quantity, purchase_type: type,
+          ...(type === 'pack' && { pack_size: option.pack_size, pack_count: option.pack_count }),
           unit_amount: selected.unit_amount, amount, payment_mode: paymentMode, shipping_address: address,
           currency: 'INR', created_at: new Date().toISOString(), paid_at: null,
           razorpay_order_id: null, razorpay_payment_id: null,

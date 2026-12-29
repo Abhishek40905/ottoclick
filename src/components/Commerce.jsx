@@ -10,52 +10,70 @@ import './commerce.css';
 
 const phoneCheckout = import.meta.env.OTTOCLICK_PHONE_CHECKOUT;
 
-const checkoutHref = (slug, quantity) => `/checkout/${encodeURIComponent(slug)}/?quantity=${quantity}`;
 const productHref = slug => `/product/${encodeURIComponent(slug)}/`;
-function packLabel({ quantity, pack_size: size, pack_count: count }) {
-  if (quantity === 1) return 'Single unit';
-  if (count > 1 && size > 1) return `${quantity} units (${count} packs of ${size})`;
-  if (size > 1 || quantity === 2 || quantity === 5) return `Pack of ${quantity}`;
-  return `${quantity} individual units`;
+function selectionLabel({ quantity, pack_size: size }) {
+  if (size > 1) return `Pack of ${size}`;
+  return `${quantity} individual ${quantity === 1 ? 'unit' : 'units'}`;
 }
 
-function availablePacks(offer) {
-  return offer.pack_options ?? Array.from({ length: offer.max_quantity ?? 1 }, (_, index) => ({
-    quantity: index + 1, amount: offer.unit_amount * (index + 1),
-  }));
+function packsFor(offer) {
+  return offer.pack_options?.filter(option => option.pack_size > 1) ?? [];
+}
+
+function checkoutSelection(offer, search) {
+  const params = new URLSearchParams(search);
+  const quantity = Number(params.get('quantity') ?? 1);
+  const type = params.get('type');
+  const pack = packsFor(offer).find(option => option.quantity === quantity);
+  // Preserve links from the previous page where quantities 2 and 5 meant packs.
+  if (type === 'pack' || (type === null && pack)) return pack;
+  if (type === 'individual' || type === null) {
+    return offer.individual_options?.find(option => option.quantity === quantity);
+  }
 }
 
 export function ProductPurchase({ slug }) {
   const result = useOffer(slug);
   const [quantity, setQuantity] = useState(1);
-  if (!result?.offer) return <p className="commerce-purchase" role="status">{result ? 'Online ordering is currently unavailable.' : 'Checking online availability…'}</p>;
-  const packs = availablePacks(result.offer);
-  const selectedIndex = Math.max(0, packs.findIndex(pack => pack.quantity === quantity));
-  const selected = packs[selectedIndex];
-  const previous = packs[selectedIndex - 1];
-  const next = packs[selectedIndex + 1];
+  const [packSize, setPackSize] = useState(null);
+  const offer = result?.offer;
+  if (!offer?.individual_options?.length) return <p className="commerce-purchase" role="status">{result ? 'Online ordering is currently unavailable.' : 'Checking online availability…'}</p>;
+  const packs = packsFor(offer);
+  const pack = packs.find(option => option.pack_size === packSize);
+  const selected = pack ?? offer.individual_options.find(option => option.quantity === quantity);
+  const query = new URLSearchParams({ type: pack ? 'pack' : 'individual', quantity: selected.quantity });
   return <div className="commerce-purchase">
     <fieldset className="fireguard-packs">
-      <legend>Choose quantity</legend>
-      <div className="fireguard-pack-options">
-        {packs.map(pack => <label className="fireguard-pack" key={pack.quantity}>
-          <input type="radio" name="fireguard-pack" checked={pack.quantity === selected.quantity}
-            onChange={() => setQuantity(pack.quantity)} />
-          <span>{packLabel(pack)}<strong>{formatPrice(pack.amount)}</strong></span>
-        </label>)}
+      <legend>Choose how to buy</legend>
+      <div className="fireguard-pack fireguard-individual">
+        <label>
+          <input type="radio" name="fireguard-option" checked={!pack} onChange={() => setPackSize(null)} />
+          <span>Individual units (1–{offer.max_quantity})<strong>{formatPrice(offer.unit_amount)} each</strong></span>
+        </label>
+        {!pack && <div className="fireguard-stepper" role="group" aria-label="Individual quantity">
+          <button type="button" aria-label="Decrease quantity" disabled={quantity === 1} onClick={() => setQuantity(quantity - 1)}>
+            <Minus size={16} aria-hidden="true" />
+          </button>
+          <span aria-live="polite">{quantity}</span>
+          <button type="button" aria-label="Increase quantity" disabled={quantity === offer.max_quantity} onClick={() => setQuantity(quantity + 1)}>
+            <Plus size={16} aria-hidden="true" />
+          </button>
+        </div>}
       </div>
+      {packs.length > 0 && <div className="fireguard-pack-options">
+        {packs.map(option => <label className="fireguard-pack" key={option.pack_size}>
+          <input type="radio" name="fireguard-option" checked={option === pack}
+            onChange={() => setPackSize(option.pack_size)} />
+          <span>{selectionLabel(option)}<strong>{formatPrice(option.amount)}</strong></span>
+        </label>)}
+      </div>}
     </fieldset>
     <div className="fireguard-buy-row">
-      <div className="fireguard-stepper" role="group" aria-label="Fireguard quantity">
-        <button type="button" aria-label="Decrease quantity" disabled={!previous} onClick={() => setQuantity(previous.quantity)}>
-          <Minus size={16} aria-hidden="true" />
-        </button>
-        <span aria-live="polite" aria-atomic="true" aria-label={`${selected.quantity} Fireguards`}>{selected.quantity}</span>
-        <button type="button" aria-label="Increase quantity" disabled={!next} onClick={() => setQuantity(next.quantity)}>
-          <Plus size={16} aria-hidden="true" />
-        </button>
+      <div aria-live="polite" aria-atomic="true">
+        <span>{selectionLabel(selected)}</span>
+        <strong>Total {formatPrice(selected.amount)}</strong>
       </div>
-      <a className="button" href={checkoutHref(slug, selected.quantity)}>Buy now</a>
+      <a className="button" href={`/checkout/${encodeURIComponent(slug)}/?${query}`}>Buy now</a>
     </div>
   </div>;
 }
@@ -83,8 +101,9 @@ function GoogleSignIn() {
   </div>;
 }
 
-function DeliveryForm({ product, session, pack }) {
-  const { quantity, amount } = pack;
+function DeliveryForm({ product, session, selection }) {
+  const { quantity, amount } = selection;
+  const purchaseType = selection.pack_size > 1 ? 'pack' : 'individual';
   const [state, setState] = useState('ready');
   const [message, setMessage] = useState('');
   const [order, setOrder] = useState(null);
@@ -100,7 +119,7 @@ function DeliveryForm({ product, session, pack }) {
       const Razorpay = await loadRazorpay();
       const paymentOrder = order || { ...await commerceRequest('create-order', {
         session,
-        body: { id: crypto.randomUUID(), product: product.slug, quantity, expectedAmount: amount, shipping, email },
+        body: { id: crypto.randomUUID(), product: product.slug, purchaseType, quantity, expectedAmount: amount, shipping, email },
       }), recipient: shipping.name, phone: shipping.phone, email };
       setOrder(paymentOrder);
 
@@ -112,7 +131,7 @@ function DeliveryForm({ product, session, pack }) {
         amount: paymentOrder.amount,
         currency: paymentOrder.currency,
         name: 'Ottoclick',
-        description: `${product.title} × ${quantity}`,
+        description: `${product.title} · ${selectionLabel(selection)}`,
         prefill: { name: paymentOrder.recipient, contact: paymentOrder.phone, email: paymentOrder.email },
         theme: { color: '#3e3881' },
         modal: { ondismiss: () => {
@@ -176,9 +195,7 @@ export function CheckoutPage({ product }) {
   const result = useOffer(product.slug);
   const { session, loading, phoneSignedIn } = useCustomerSession();
   const quote = result?.offer;
-  const quantity = typeof window !== 'undefined' ? Number(new URLSearchParams(window.location.search).get('quantity')) : 1;
-  const packs = quote && availablePacks(quote);
-  const pack = packs && (packs.find(option => option.quantity === quantity) ?? packs[0]);
+  const selection = quote && checkoutSelection(quote, window.location.search);
   return <section className="commerce-page">
     <a className="commerce-back" href={productHref(product.slug)}>← Back to product</a>
     <div className="commerce-panel">
@@ -187,15 +204,16 @@ export function CheckoutPage({ product }) {
       {quote?.admin_only && <p role="status"><strong>Live payment preview.</strong> Only approved admins can place an order. Razorpay will charge the actual total.</p>}
       <div className="commerce-summary">
         <img src={product.image} alt="" />
-        <div><h2>{product.title}</h2>{pack && <p>{packLabel(pack)}</p>}</div>
-        {pack && <div className="commerce-total"><small>Total</small><strong>{formatPrice(pack.amount)}</strong></div>}
+        <div><h2>{product.title}</h2>{selection && <p>{selectionLabel(selection)}</p>}</div>
+        {selection && <div className="commerce-total"><small>Total</small><strong>{formatPrice(selection.amount)}</strong></div>}
       </div>
       {!result ? <p role="status">Checking availability…</p>
         : result.error ? <p className="commerce-error" role="alert">{result.error}</p>
           : !quote ? <p>Online purchase is unavailable for this product. <a href={`/contact-us/?product=${encodeURIComponent(product.title)}`}>Request a quote</a></p>
-            : loading ? <p role="status">Checking your sign-in…</p>
-              : session && (!phoneCheckout || phoneSignedIn) ? <DeliveryForm key={session.uid} product={product} session={session} pack={pack} />
-                : phoneCheckout ? <PhoneSignIn /> : <GoogleSignIn />}
+            : !selection ? <p role="alert">This option is unavailable. <a href={productHref(product.slug)}>Choose individual units or a pack</a></p>
+              : loading ? <p role="status">Checking your sign-in…</p>
+                : session && (!phoneCheckout || phoneSignedIn) ? <DeliveryForm key={session.uid} product={product} session={session} selection={selection} />
+                  : phoneCheckout ? <PhoneSignIn /> : <GoogleSignIn />}
     </div>
   </section>;
 }
