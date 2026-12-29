@@ -8,7 +8,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore as getAdminDb } from 'firebase-admin/firestore';
 import { createCommerceHandler, isProductionProject, PRODUCTION_PRICE } from './commerce.js';
-import { saveInquiry } from './inquiries.js';
+import { saveInquiry } from '../functions-receipts/inquiries.js';
 
 const projectId = 'demo-ottoclick';
 function emulatorAddress(name, fallback) {
@@ -196,21 +196,20 @@ try {
     method: 'POST', is: type => type === 'application/json', ip: id,
     body: { name: 'Staging Fixture', email: id + '@example.com', phone: '9876543210' },
   };
-  const notifications = { rateSecret: 'local-test-only', recipient: 'staging@example.com' };
+  const messages = [];
+  const notifications = { rateSecret: 'local-test-only', notify: async message => messages.push(message) };
   assert.equal((await saveInquiry({ ...request, body: {} }, db, notifications)).status, 422);
   for (let index = 0; index < 5; index += 1) assert.equal((await saveInquiry(request, db, notifications)).status, 201);
   assert.equal((await saveInquiry(request, db, notifications)).status, 429);
   const inquiries = await db.collection('enquiries').where('email', '==', request.body.email).get();
   assert.equal(inquiries.size, 5);
+  assert.equal(messages.length, 5);
   for (const entry of inquiries.docs) {
-    const mail = db.collection('mail').doc(entry.id);
-    cleanup.push(mail, entry.ref);
-    assert((await mail.get()).exists);
+    cleanup.push(entry.ref);
     await assert.rejects(getDoc(doc(other.store, 'enquiries', entry.id)), { code: 'permission-denied' });
     assert((await getDoc(doc(admin.store, 'enquiries', entry.id))).exists());
-    await assert.rejects(getDoc(doc(other.store, 'mail', entry.id)), { code: 'permission-denied' });
   }
-  console.log('Passed Firebase Auth, Firestore and Storage isolation, checkout, concurrent payment confirmation, order visibility, and private enquiries with queued mail.');
+  console.log('Passed Firebase Auth, Firestore and Storage isolation, checkout, concurrent payment confirmation, order visibility, and private enquiries.');
   await Promise.all([owner, other, admin].map(client => auth.deleteUser(client.user.uid)));
 } finally {
   await Promise.all(cleanup.map(document => document.delete()));

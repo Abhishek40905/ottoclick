@@ -1,12 +1,8 @@
 import { useEffect, useState } from 'react';
-import { GoogleAuthProvider, onIdTokenChanged, signInWithPopup } from 'firebase/auth';
+import { onIdTokenChanged } from 'firebase/auth';
 import { customerAuth, firebaseConfigured } from './firebaseClient.js';
 
 let checkoutScript;
-
-export function startGoogleSignIn() {
-  return signInWithPopup(customerAuth, new GoogleAuthProvider());
-}
 
 export function useCustomerSession() {
   const [state, setState] = useState({ session: null, loading: firebaseConfigured, phoneSignedIn: false });

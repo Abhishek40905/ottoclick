@@ -1,15 +1,13 @@
 import { useState } from 'react';
 import { Lock, Minus, Plus } from 'lucide-react';
-import { customerAuth, firebaseConfigured } from '../lib/firebaseClient.js';
+import { customerAuth } from '../lib/firebaseClient.js';
 import {
   commerceRequest, formatPrice, loadRazorpay,
-  startGoogleSignIn, useCustomerSession, useOffer,
+  useCustomerSession, useOffer,
 } from '../lib/commerceClient.js';
 import PhoneSignIn from './PhoneSignIn.jsx';
 import { whatsappSupport } from '../../functions-receipts/support.js';
 import './commerce.css';
-
-const phoneCheckout = import.meta.env.OTTOCLICK_PHONE_CHECKOUT;
 
 const productHref = slug => `/product/${encodeURIComponent(slug)}/`;
 function selectionLabel({ quantity, pack_size: size }) {
@@ -76,29 +74,6 @@ export function ProductPurchase({ slug }) {
       </div>
       <a className="button" href={`/checkout/${encodeURIComponent(slug)}/?${query}`}>Buy now</a>
     </div>
-  </div>;
-}
-
-function GoogleSignIn() {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  async function signIn() {
-    setBusy(true);
-    setMessage('');
-    try {
-      await startGoogleSignIn();
-    } catch {
-      setMessage('Google sign-in could not start. Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!firebaseConfigured) return <p>Customer sign-in is currently unavailable.</p>;
-  return <div className="commerce-stack">
-    <p>Use your Google account to check out.</p>
-    {message && <p role="alert" className="commerce-error">{message}</p>}
-    <button type="button" className="button" onClick={signIn} disabled={busy}>{busy ? 'Opening Google…' : 'Continue with Google'}</button>
   </div>;
 }
 
@@ -187,7 +162,7 @@ function DeliveryForm({ product, session, selection }) {
       <label>Email for receipt (optional)<input name="email" type="email" autoComplete="email" maxLength={254} /></label>
       <label>Country<input value="India" autoComplete="shipping country-name" readOnly /></label>
     </fieldset>
-    <p className="commerce-email">{phoneCheckout ? 'Verified mobile' : 'Order email'} <strong>{phoneCheckout ? session.phoneNumber : session.email}</strong></p>
+    <p className="commerce-email">Verified mobile <strong>{session.phoneNumber}</strong></p>
     {message && <p role="status">{message}</p>}
     <div>
       <button className="button" type="submit" disabled={busy}><Lock size={16} />{busy ? (state === 'verifying' ? 'Verifying payment…' : 'Opening checkout…') : `Pay ${formatPrice(amount)} with Razorpay`}</button>
@@ -216,8 +191,8 @@ export function CheckoutPage({ product }) {
           : !quote ? <p>Online purchase is unavailable for this product. <a href={`/contact-us/?product=${encodeURIComponent(product.title)}`}>Request a quote</a></p>
             : !selection ? <p role="alert">This option is unavailable. <a href={productHref(product.slug)}>Choose individual units or a pack</a></p>
               : loading ? <p role="status">Checking your sign-in…</p>
-                : session && (!phoneCheckout || phoneSignedIn) ? <DeliveryForm key={session.uid} product={product} session={session} selection={selection} />
-                  : phoneCheckout ? <PhoneSignIn /> : <GoogleSignIn />}
+                : session && phoneSignedIn ? <DeliveryForm key={session.uid} product={product} session={session} selection={selection} />
+                  : <PhoneSignIn />}
     </div>
   </section>;
 }

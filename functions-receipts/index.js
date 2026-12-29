@@ -1,3 +1,7 @@
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import { onRequest } from 'firebase-functions/v2/https';
+import { saveInquiry } from './inquiries.js';
 import nodemailer from 'nodemailer';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
@@ -9,6 +13,37 @@ const smtpUser = defineString('FIREGUARD_SMTP_USERNAME');
 const from = defineString('FIREGUARD_RECEIPT_FROM');
 const leaseMs = 120_000;
 const maxAttempts = 5;
+
+function createTransport() {
+  const host = smtpHost.value();
+  // Google displays app passwords in groups separated by spaces.
+  const pass = host === 'smtp.gmail.com' ? smtpPassword.value().replace(/\s/g, '') : smtpPassword.value();
+  return nodemailer.createTransport({
+    host,
+    port: 465,
+    secure: true,
+    auth: { user: smtpUser.value(), pass },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
+  });
+}
+
+const rateSecret = defineSecret('ENQUIRY_RATE_SECRET');
+let enquiryDb;
+export const inquiries = onRequest({
+  region: 'asia-south1', invoker: 'public', maxInstances: 5, secrets: [rateSecret, smtpPassword],
+}, async (req, res) => {
+  enquiryDb ??= getFirestore(initializeApp());
+  res.set('Cache-Control', 'no-store');
+  const result = await saveInquiry(req, enquiryDb, {
+    rateSecret: rateSecret.value(),
+    notify: message => createTransport().sendMail({ from: from.value(), ...message }),
+  });
+  if (result.status === 405) res.set('Allow', 'POST');
+  if (result.status === 429) res.set('Retry-After', '60');
+  res.status(result.status).json({ success: result.status === 201, message: result.message });
+});
 
 export const deliverFireguardReceipt = onDocumentCreated({
   document: 'fireguard_receipts/{orderId}',
@@ -36,18 +71,7 @@ export const deliverFireguardReceipt = onDocumentCreated({
   if (!mail) return;
 
   try {
-    const host = smtpHost.value();
-    // Google displays app passwords in groups separated by spaces.
-    const pass = host === 'smtp.gmail.com' ? smtpPassword.value().replace(/\s/g, '') : smtpPassword.value();
-    const transport = nodemailer.createTransport({
-      host,
-      port: 465,
-      secure: true,
-      auth: { user: smtpUser.value(), pass },
-      connectionTimeout: 10_000,
-      greetingTimeout: 10_000,
-      socketTimeout: 20_000,
-    });
+    const transport = createTransport();
     const body = mail.message.text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\n', '<br>');
     await transport.sendMail({
       from: from.value(),

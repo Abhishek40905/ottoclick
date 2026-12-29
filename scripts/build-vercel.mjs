@@ -11,8 +11,6 @@ const liveSitemap = await readFile('scripts/live-sitemap.xml', 'utf8');
 const robots = await readFile('scripts/live-robots.txt', 'utf8');
 const template = await readFile('dist/index.html', 'utf8');
 const staging = process.env.OTTOCLICK_RELEASE !== 'production';
-const functionsBase = process.env.OTTOCLICK_FUNCTIONS_BASE_URL;
-const commerceEndpoint = process.env.OTTOCLICK_COMMERCE_FUNCTION_URL;
 const methods = ['GET', 'HEAD'];
 const escapePattern = value => value.replace(/[.*+?^{}\x24()|[\]\\]/g, '\\$&');
 const insensitive = value => escapePattern(value).replace(/[a-z]/g, c => '[' + c + c.toUpperCase() + ']');
@@ -36,43 +34,13 @@ const routes = [
   redirect('^/account/?$', '/product/ottoclick-fireguard/'),
 ];
 
-function httpsEndpoint(value, variable) {
-  const url = new URL(value);
-  if (url.protocol !== 'https:' || url.search || url.hash || url.username || url.password) {
-    throw new Error(variable + ' must be an HTTPS URL without credentials, a query or a fragment.');
-  }
-  return url.href.replace(/\/$/, '');
-}
-
-const firebaseBase = functionsBase && httpsEndpoint(functionsBase, 'OTTOCLICK_FUNCTIONS_BASE_URL');
-if (process.env.OTTOCLICK_RELEASE === 'live-check' && (
-  process.env.VERCEL_ENV !== 'preview' || process.env.VERCEL_GIT_COMMIT_REF !== 'preview/fireguard-live' ||
-  firebaseBase || commerceEndpoint || process.env.VITE_FIREBASE_FUNCTIONS_URL
-)) {
-  throw new Error('Live checkout preview requires the dedicated branch and local Vercel payment function.');
-}
 if (!staging) {
-  const project = process.env.VITE_FIREBASE_PROJECT_ID;
-  if (project !== 'ottoclick-staging' || process.env.VERCEL_ENV !== 'production' ||
-      (firebaseBase && firebaseBase !== `https://asia-south1-${project}.cloudfunctions.net`) ||
-      commerceEndpoint || process.env.VITE_FIREBASE_FUNCTIONS_URL) {
-    throw new Error('Production requires matching Firebase web and Functions projects with no endpoint overrides.');
+  if (process.env.VITE_FIREBASE_PROJECT_ID !== 'ottoclick-staging' || process.env.VERCEL_ENV !== 'production' ||
+      process.env.VITE_FIREBASE_FUNCTIONS_URL || process.env.VITE_FIREBASE_EMULATORS === 'true') {
+    throw new Error('Production requires the Ottoclick Firebase project and same-origin API routes.');
   }
-}
-const commerce = commerceEndpoint ? httpsEndpoint(commerceEndpoint, 'OTTOCLICK_COMMERCE_FUNCTION_URL')
-  : firebaseBase && firebaseBase + '/commerce';
-if (commerce) routes.push({ src: '^/api/commerce/?$', dest: commerce });
-else routes.push({ src: '^/api/commerce/?$', dest: '/api/commerce' });
-if (firebaseBase) {
-  routes.push({ src: '^/api/inquiries/?$', dest: firebaseBase + '/inquiries' });
-} else {
-  const target = join(out, 'functions', 'api', 'inquiries.func');
-  await mkdir(target, { recursive: true });
-  await copyFile('scripts/inquiries.cjs', join(target, 'inquiries.cjs'));
-  await writeFile(join(target, '.vc-config.json'), JSON.stringify({
-    runtime: 'nodejs22.x', handler: 'inquiries.cjs', launcherType: 'Nodejs', shouldAddHelpers: false,
-  }));
-  routes.push({ src: '^/api/inquiries/?$', dest: '/api/inquiries' });
+  routes.push({ src: '^/api/inquiries/?$', dest: 'https://asia-south1-ottoclick-staging.cloudfunctions.net/inquiries' });
+  routes.push({ src: '^/api/commerce/?$', dest: '/api/commerce' });
 }
 
 const redirects = new Map([...routeAliases, ...Object.entries(legacy)].map(([from, to]) => [from.replace(/\/$/, ''), to]));
@@ -128,7 +96,7 @@ await writeFile(join(statics, 'robots.txt'), robots);
 await writeFile(join(statics, '404.html'), pageHtml('/__ottoclick_missing__'));
 routes.push({ handle: 'filesystem' }, { src: '^/.*$', status: 404, dest: '/404.html' });
 await writeFile(join(out, 'config.json'), JSON.stringify({ version: 3, routes }, null, 2));
-if (!commerce) {
+if (!staging) {
   const entry = 'scripts/vercel-commerce.mjs';
   const target = join(out, 'functions', 'api', 'commerce.func');
   const { fileList } = await nodeFileTrace([entry]);
