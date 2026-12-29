@@ -1,23 +1,22 @@
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { defineSecret, defineString } from 'firebase-functions/params';
+import { defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
 import { createCommerceHandler, isProductionProject } from './commerce.js';
 import { saveInquiry } from './inquiries.js';
-export { deliverFireguardReceipt } from './fireguardReceipt.js';
 
 initializeApp();
 
 const region = 'asia-south1';
 const productionProject = defineString('OTTOCLICK_PRODUCTION_PROJECT', { default: '' });
-const keyId = defineSecret('RAZORPAY_KEY_ID');
-const keySecret = defineSecret('RAZORPAY_KEY_SECRET');
-const webhookSecret = defineSecret('RAZORPAY_WEBHOOK_SECRET');
-const liveKeyId = defineSecret('FIREGUARD_LIVE_RAZORPAY_KEY_ID');
-const liveKeySecret = defineSecret('FIREGUARD_LIVE_RAZORPAY_KEY_SECRET');
-const liveWebhookSecret = defineSecret('FIREGUARD_LIVE_RAZORPAY_WEBHOOK_SECRET');
-const enquiryRateSecret = defineSecret('ENQUIRY_RATE_SECRET');
+const keyId = 'RAZORPAY_KEY_ID';
+const keySecret = 'RAZORPAY_KEY_SECRET';
+const webhookSecret = 'RAZORPAY_WEBHOOK_SECRET';
+const liveKeyId = 'FIREGUARD_LIVE_RAZORPAY_KEY_ID';
+const liveKeySecret = 'FIREGUARD_LIVE_RAZORPAY_KEY_SECRET';
+const liveWebhookSecret = 'FIREGUARD_LIVE_RAZORPAY_WEBHOOK_SECRET';
+const enquiryRateSecret = 'ENQUIRY_RATE_SECRET';
 const enquiryRecipient = defineString('ENQUIRY_RECIPIENT', { default: '' });
 
 export const commerce = onRequest({
@@ -49,9 +48,9 @@ async function serveCommerce(req, res, options, id, secret, hook) {
   const handler = createCommerceHandler({
     db: getFirestore(), auth: getAuth(), ...options,
     env: {
-      RAZORPAY_KEY_ID: id.value(),
-      RAZORPAY_KEY_SECRET: secret.value(),
-      RAZORPAY_WEBHOOK_SECRET: hook.value(),
+      RAZORPAY_KEY_ID: process.env[id],
+      RAZORPAY_KEY_SECRET: process.env[secret],
+      RAZORPAY_WEBHOOK_SECRET: process.env[hook],
     },
   });
   const query = new URL(req.originalUrl, 'https://ottoclick.invalid');
@@ -70,7 +69,7 @@ export const inquiries = onRequest({
 }, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const result = await saveInquiry(req, getFirestore(), {
-    rateSecret: enquiryRateSecret.value(), recipient: enquiryRecipient.value(),
+    rateSecret: process.env[enquiryRateSecret], recipient: enquiryRecipient.value(),
   });
   if (result.status === 405) res.set('Allow', 'POST');
   if (result.status === 429) res.set('Retry-After', '60');
