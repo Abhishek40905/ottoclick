@@ -75,3 +75,23 @@
 .fireguard-thumbnails button { aspect-ratio: 1; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
 .fireguard-thumbnails button[aria-pressed="true"] { outline: 2px solid var(--purple); outline-offset: -2px; }
 .fireguard-thumbnails img { width: 100%; height: 100%; object-fit: contain; border-radius: 5px; }
+
+.fireguard-guide {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  align-items: center;
+  gap: clamp(32px, 5vw, 72px);
+  width: min(1160px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: clamp(36px, 5vw, 72px) 0;
+  border-top: 1px solid var(--line);
+}
+.fireguard-guide h2 { margin: 12px 0 28px; font-size: clamp(30px, 3.3vw, 44px); line-height: 1.08; letter-spacing: -.045em; }
+.fireguard-guide h3 { margin: 22px 0 6px; font-size: 18px; line-height: 1.35; letter-spacing: -.02em; }
+.fireguard-guide p { margin: 0; font-size: 15px; line-height: 1.65; color: #585561; }
+.fireguard-guide strong { color: var(--ink); }
+.fireguard-guide img { width: 100%; height: auto; border-radius: 16px; }
+@media (max-width: 900px) {
+  .fireguard-guide { grid-template-columns: 1fr; }
+  .fireguard-guide img { max-width: 480px; justify-self: center; }
+}

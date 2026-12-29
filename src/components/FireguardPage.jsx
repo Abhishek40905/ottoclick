@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { fireguardImages, fireguardProduct } from '../data/fireguard.js';
 import { ProductPurchase } from './Commerce.jsx';
 
+const panelPhoto = fireguardImages.find(image => image.file === 'electrical-panel');
+
 export default function FireguardPage() {
   const [selected, setSelected] = useState(0);
   const photo = fireguardImages[selected];
@@ -33,6 +35,21 @@ export default function FireguardPage() {
         <ProductPurchase slug={fireguardProduct.slug} />
         <a className="button ref-button-soft" href="/contact-us/?product=Ottoclick%20Fireguard">Ask about Fireguard</a>
       </div>
+    </section>
+    <section className="fireguard-guide" aria-labelledby="fireguard-guide-title">
+      <div>
+        <span className="ref-eyebrow">BEFORE YOU BUY</span>
+        <h2 id="fireguard-guide-title">Fireguard in your electrical panel</h2>
+        <h3>How does Fireguard work alongside an MCB?</h3>
+        <p>A miniature circuit breaker (MCB) cuts power to a circuit during an overload or short circuit. Fireguard adds heat-activated fire suppression inside the same enclosure. You still need the MCB for electrical protection.</p>
+        <h3>Will it fit my panel?</h3>
+        <p>Fireguard clips onto a standard 35 mm rail. The cords extend beyond the body dimensions shown above. Ask a qualified electrician to check the available space, confirm suitability for your enclosure and install the device according to the manufacturer’s instructions.</p>
+        <h3>When should I replace it?</h3>
+        <p>The packaging lists a 10-year service life. Check the date and replacement instructions on your unit. Fireguard is single-use, so have it replaced after any discharge, even if it still looks intact.</p>
+        <h3>Should I choose individual units or a pack?</h3>
+        <p>Choose <strong>Individual units</strong> for any quantity from 1 to 5 at the per-unit price. To get the discount on 2 or 5 devices, select <strong>Pack of 2</strong> or <strong>Pack of 5</strong> directly. Check the total before you select Buy now.</p>
+      </div>
+      <img src={panelPhoto.src} alt={panelPhoto.alt} loading="lazy" width="1254" height="1254" />
     </section>
   </div>;
 }
