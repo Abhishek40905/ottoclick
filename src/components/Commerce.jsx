@@ -10,14 +10,34 @@ import './commerce.css';
 
 const phoneCheckout = import.meta.env.OTTOCLICK_PHONE_CHECKOUT;
 
-const checkoutHref = slug => `/checkout/${encodeURIComponent(slug)}/`;
+const checkoutHref = (slug, quantity) => `/checkout/${encodeURIComponent(slug)}/?quantity=${quantity}`;
 const productHref = slug => `/product/${encodeURIComponent(slug)}/`;
+const packLabel = quantity => quantity === 1 ? 'Single unit' : `Pack of ${quantity}`;
+
+function availablePacks(offer) {
+  return offer.pack_options ?? Array.from({ length: offer.max_quantity ?? 1 }, (_, index) => ({
+    quantity: index + 1, amount: offer.unit_amount * (index + 1),
+  }));
+}
+
 export function ProductPurchase({ slug }) {
   const result = useOffer(slug);
+  const [quantity, setQuantity] = useState(1);
   if (!result?.offer) return <p className="commerce-purchase" role="status">{result ? 'Online ordering is currently unavailable.' : 'Checking online availability…'}</p>;
+  const packs = availablePacks(result.offer);
+  const selected = packs.find(pack => pack.quantity === quantity) ?? packs[0];
   return <div className="commerce-purchase">
-    <strong>{formatPrice(result.offer.unit_amount)}</strong>
-    <a className="button" href={checkoutHref(slug)}>Buy now</a>
+    <fieldset className="fireguard-packs">
+      <legend>Choose your pack</legend>
+      <div className="fireguard-pack-options">
+        {packs.map(pack => <label className="fireguard-pack" key={pack.quantity}>
+          <input type="radio" name="fireguard-pack" checked={pack.quantity === selected.quantity}
+            onChange={() => setQuantity(pack.quantity)} />
+          <span>{packLabel(pack.quantity)}<strong>{formatPrice(pack.amount)}</strong></span>
+        </label>)}
+      </div>
+    </fieldset>
+    <a className="button" href={checkoutHref(slug, selected.quantity)}>Buy now</a>
   </div>;
 }
 
@@ -44,9 +64,8 @@ function GoogleSignIn() {
   </div>;
 }
 
-function DeliveryForm({ product, session, quote }) {
-  const [quantity, setQuantity] = useState(1);
-  const amount = quote.unit_amount * quantity;
+function DeliveryForm({ product, session, pack }) {
+  const { quantity, amount } = pack;
   const [state, setState] = useState('ready');
   const [message, setMessage] = useState('');
   const [order, setOrder] = useState(null);
@@ -115,14 +134,6 @@ function DeliveryForm({ product, session, quote }) {
   }
 
   return <form className="commerce-stack" onSubmit={pay}>
-    <div className="commerce-row commerce-quantity">
-      <label>Quantity
-        <select value={quantity} disabled={busy || Boolean(order)} onChange={event => setQuantity(Number(event.target.value))}>
-          {Array.from({ length: quote.max_quantity ?? 1 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
-        </select>
-      </label>
-      <div className="commerce-total" aria-live="polite"><small>Total</small><strong>{formatPrice(amount)}</strong></div>
-    </div>
     <fieldset className="commerce-fields" disabled={Boolean(order) || busy}>
       <legend>Delivery information</legend>
       <label>Full name<input name="name" autoComplete="shipping name" defaultValue={session.displayName || ''} maxLength={100} required /></label>
@@ -146,6 +157,9 @@ export function CheckoutPage({ product }) {
   const result = useOffer(product.slug);
   const { session, loading, phoneSignedIn } = useCustomerSession();
   const quote = result?.offer;
+  const quantity = typeof window !== 'undefined' ? Number(new URLSearchParams(window.location.search).get('quantity')) : 1;
+  const packs = quote && availablePacks(quote);
+  const pack = packs && (packs.find(option => option.quantity === quantity) ?? packs[0]);
   return <section className="commerce-page">
     <a className="commerce-back" href={productHref(product.slug)}>← Back to product</a>
     <div className="commerce-panel">
@@ -154,14 +168,14 @@ export function CheckoutPage({ product }) {
       {quote?.admin_only && <p role="status"><strong>Live payment preview.</strong> Only approved admins can place an order. Razorpay will charge the actual total.</p>}
       <div className="commerce-summary">
         <img src={product.image} alt="" />
-        <div><h2>{product.title}</h2><p>{product.model || 'One item'}</p></div>
-        {quote && <div className="commerce-total"><small>Price per unit</small><strong>{formatPrice(quote.unit_amount)}</strong></div>}
+        <div><h2>{product.title}</h2>{pack && <p>{packLabel(pack.quantity)}</p>}</div>
+        {pack && <div className="commerce-total"><small>Total</small><strong>{formatPrice(pack.amount)}</strong></div>}
       </div>
       {!result ? <p role="status">Checking availability…</p>
         : result.error ? <p className="commerce-error" role="alert">{result.error}</p>
           : !quote ? <p>Online purchase is unavailable for this product. <a href={`/contact-us/?product=${encodeURIComponent(product.title)}`}>Request a quote</a></p>
             : loading ? <p role="status">Checking your sign-in…</p>
-              : session && (!phoneCheckout || phoneSignedIn) ? <DeliveryForm key={session.uid} product={product} session={session} quote={quote} />
+              : session && (!phoneCheckout || phoneSignedIn) ? <DeliveryForm key={session.uid} product={product} session={session} pack={pack} />
                 : phoneCheckout ? <PhoneSignIn /> : <GoogleSignIn />}
     </div>
   </section>;

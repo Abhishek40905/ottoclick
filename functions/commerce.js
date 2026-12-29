@@ -6,6 +6,14 @@ export function isProductionProject(id) {
     && !id.startsWith('demo-') && id !== 'ottoclick-staging';
 }
 const MAX_QUANTITY = 5;
+const PACK_QUANTITIES = [1, 2, 5];
+const validAmount = amount => Number.isInteger(amount) && amount >= 100 && amount <= 100000000;
+
+function packOptions(offer) {
+  if (!offer?.pack_amounts || offer.pack_amounts[1] !== offer.unit_amount) return null;
+  const packs = PACK_QUANTITIES.map(quantity => ({ quantity, amount: offer.pack_amounts[quantity] }));
+  return packs.every(({ amount }) => validAmount(amount)) ? packs : null;
+}
 const FIREGUARD_TITLE = 'Ottoclick Fireguard';
 const orderColumns = ['id', 'product_slug', 'product_title', 'quantity', 'unit_amount', 'amount', 'currency', 'created_at', 'paid_at'];
 const projectHistory = order => Object.fromEntries(orderColumns.map(key => [key, order[key] ?? null]));
@@ -120,10 +128,14 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
   async function offer(slug) {
     if (slug !== FIREGUARD_SLUG) return null;
     const selected = (await offers.doc(slug).get()).data();
-    if (live && selected?.unit_amount !== PRODUCTION_PRICE) return null;
-    if (selected?.active !== true || !Number.isInteger(selected.unit_amount)
-        || selected.unit_amount < 100 || selected.unit_amount > 100000000) return null;
-    return { product_slug: slug, unit_amount: selected.unit_amount, title: FIREGUARD_TITLE, payment_mode: paymentMode, max_quantity: MAX_QUANTITY, admin_only: adminOnly };
+    if (selected?.active !== true || !validAmount(selected.unit_amount)) return null;
+    const packs = packOptions(selected);
+    if (live && !packs && (selected.pack_amounts != null || selected.unit_amount !== PRODUCTION_PRICE)) return null;
+    return {
+      product_slug: slug, unit_amount: selected.unit_amount, title: FIREGUARD_TITLE,
+      payment_mode: paymentMode, max_quantity: MAX_QUANTITY, admin_only: adminOnly,
+      ...(packs && { pack_options: packs }),
+    };
   }
 
   async function markPaid(ref, payment) {
@@ -167,9 +179,11 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       const ref = offers.doc(FIREGUARD_SLUG);
       return db.runTransaction(async transaction => {
         const existing = (await transaction.get(ref)).data();
-        if (existing && existing.unit_amount !== PRODUCTION_PRICE) fail(409, 'Review the existing live price in Firestore.');
+        if (existing && !packOptions(existing) && (existing.pack_amounts != null || existing.unit_amount !== PRODUCTION_PRICE)) {
+          fail(409, 'Review the existing live price in Firestore.');
+        }
         if (!existing) transaction.create(ref, { active: false, unit_amount: PRODUCTION_PRICE });
-        return { active: existing?.active === true, unit_amount: PRODUCTION_PRICE };
+        return { active: existing?.active === true, unit_amount: existing?.unit_amount ?? PRODUCTION_PRICE };
       });
     }],
     offer: ['GET', async (request, url) => {
@@ -221,7 +235,10 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       }
       const selected = await offer(body.product);
       if (!selected) fail(404, 'This product is available by quote.');
-      const amount = selected.unit_amount * quantity;
+      const amount = selected.pack_options
+        ? selected.pack_options.find(pack => pack.quantity === quantity)?.amount
+        : selected.unit_amount * quantity;
+      if (amount === undefined) fail(400, 'Choose a single Fireguard, a pack of 2 or a pack of 5.');
       if (body.expectedAmount !== amount) fail(409, 'The price changed. Reload checkout to confirm the new total.');
       const address = shippingAddress(body.shipping);
       try {

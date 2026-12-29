@@ -42,7 +42,7 @@ export default function AdminOrders({ session }) {
     <div className="admin-record-list">
       {import.meta.env.OTTOCLICK_LIVE_PREVIEW &&
         <div className="admin-record-toolbar">
-          <button type="button" className="admin-secondary-button" onClick={prepareOffer}>Prepare ₹699 live offer</button>
+          <button type="button" className="admin-secondary-button" onClick={prepareOffer}>Check Fireguard offer</button>
           <span role="status">{setup}</span>
         </div>}
       {!current && <p className="admin-empty-state" role="status">Loading orders…</p>}
