@@ -6,12 +6,16 @@ export function isProductionProject(id) {
     && !id.startsWith('demo-') && id !== 'ottoclick-staging';
 }
 const MAX_QUANTITY = 5;
-const PACK_QUANTITIES = [1, 2, 5];
+const BUNDLE_QUANTITIES = [2, 5];
 const validAmount = amount => Number.isInteger(amount) && amount >= 100 && amount <= 100000000;
 
 function packOptions(offer) {
   if (!offer?.pack_amounts || offer.pack_amounts[1] !== offer.unit_amount) return null;
-  const packs = PACK_QUANTITIES.map(quantity => ({ quantity, amount: offer.pack_amounts[quantity] }));
+  const packs = Array.from({ length: MAX_QUANTITY }, (_, index) => {
+    const quantity = index + 1;
+    const amount = BUNDLE_QUANTITIES.includes(quantity) ? offer.pack_amounts[quantity] : offer.unit_amount * quantity;
+    return { quantity, amount };
+  });
   return packs.every(({ amount }) => validAmount(amount)) ? packs : null;
 }
 const FIREGUARD_TITLE = 'Ottoclick Fireguard';
@@ -238,7 +242,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       const amount = selected.pack_options
         ? selected.pack_options.find(pack => pack.quantity === quantity)?.amount
         : selected.unit_amount * quantity;
-      if (amount === undefined) fail(400, 'Choose a single Fireguard, a pack of 2 or a pack of 5.');
+      if (amount === undefined) fail(400, 'This quantity is currently unavailable.');
       if (body.expectedAmount !== amount) fail(409, 'The price changed. Reload checkout to confirm the new total.');
       const address = shippingAddress(body.shipping);
       try {

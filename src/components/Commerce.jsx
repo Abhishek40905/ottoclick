@@ -12,7 +12,11 @@ const phoneCheckout = import.meta.env.OTTOCLICK_PHONE_CHECKOUT;
 
 const checkoutHref = (slug, quantity) => `/checkout/${encodeURIComponent(slug)}/?quantity=${quantity}`;
 const productHref = slug => `/product/${encodeURIComponent(slug)}/`;
-const packLabel = quantity => quantity === 1 ? 'Single unit' : `Pack of ${quantity}`;
+function packLabel(quantity) {
+  if (quantity === 1) return 'Single unit';
+  if (quantity === 2 || quantity === 5) return `Pack of ${quantity}`;
+  return `${quantity} units`;
+}
 
 function availablePacks(offer) {
   return offer.pack_options ?? Array.from({ length: offer.max_quantity ?? 1 }, (_, index) => ({
@@ -31,7 +35,7 @@ export function ProductPurchase({ slug }) {
   const next = packs[selectedIndex + 1];
   return <div className="commerce-purchase">
     <fieldset className="fireguard-packs">
-      <legend>Choose your pack</legend>
+      <legend>Choose quantity</legend>
       <div className="fireguard-pack-options">
         {packs.map(pack => <label className="fireguard-pack" key={pack.quantity}>
           <input type="radio" name="fireguard-pack" checked={pack.quantity === selected.quantity}
