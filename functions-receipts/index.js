@@ -9,7 +9,6 @@ const smtpUser = defineString('FIREGUARD_SMTP_USERNAME');
 const from = defineString('FIREGUARD_RECEIPT_FROM');
 const leaseMs = 120_000;
 const maxAttempts = 5;
-const receiptNote = 'Email receipts are optional. You received this one because you provided your email address at checkout.';
 
 export const deliverFireguardReceipt = onDocumentCreated({
   document: 'fireguard_receipts/{orderId}',
@@ -54,8 +53,8 @@ export const deliverFireguardReceipt = onDocumentCreated({
       from: from.value(),
       to: mail.to,
       subject: mail.message.subject,
-      text: `${mail.message.text}\n\nFor order support, contact us on WhatsApp.\n${whatsappSupport}\n\n${receiptNote}`,
-      html: `<p>${body}</p><p><a href="${whatsappSupport}">Contact order support on WhatsApp</a></p><p><small>${receiptNote}</small></p>`,
+      text: `${mail.message.text}\n\nFor order support, contact us on WhatsApp.\n${whatsappSupport}`,
+      html: `<p>${body}</p><p><a href="${whatsappSupport}">Contact order support on WhatsApp</a></p>`,
       messageId: `<fireguard-${ref.id}@ottoclick.in>`,
     });
   } catch {

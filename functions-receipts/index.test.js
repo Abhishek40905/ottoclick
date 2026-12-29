@@ -43,8 +43,6 @@ test('format Gmail credentials and skip already accepted receipts', async t => {
   assert.equal(mail.from, process.env.FIREGUARD_RECEIPT_FROM);
   assert.ok(mail.text.includes('https://wa.me/918004745572'));
   assert.ok(mail.html.includes('href="https://wa.me/918004745572"'));
-  assert.ok(mail.text.includes('Email receipts are optional.'));
-  assert.ok(mail.html.includes('Email receipts are optional.'));
   assert.ok(job.sent_at);
 });
 
