@@ -109,10 +109,8 @@ function DeliveryForm({ product, session, quote }) {
   if (state === 'paid' || state === 'pending') {
     return <div className="commerce-stack" role="status">
       <h2>{state === 'paid' ? 'Payment confirmed' : 'Checking your payment'}</h2>
-      <p>{state === 'paid'
-        ? quote.payment_mode === 'live' ? `Your purchase confirmation will be emailed to ${order.email}.` : 'Your test payment is complete.'
-        : quote.payment_mode === 'live' ? 'We’ll email you when your purchase is confirmed. Please wait before trying to pay again.'
-          : 'The test payment is awaiting confirmation.'}</p>
+      <p>{state === 'paid' ? 'Thank you for purchasing Ottoclick Fireguard.' : 'Please wait for your payment to be confirmed before trying again.'}</p>
+      <p>Order reference <strong>{order.orderId}</strong></p>
     </div>;
   }
 
@@ -133,7 +131,7 @@ function DeliveryForm({ product, session, quote }) {
       <label>City<input name="city" autoComplete="shipping address-level2" maxLength={80} required /></label>
       <label>State or union territory<input name="state" autoComplete="shipping address-level1" maxLength={80} required /></label>
       <label>PIN code<input name="pin" inputMode="numeric" autoComplete="shipping postal-code" pattern="[1-9][0-9]{5}" maxLength={6} required /></label>
-      <label>Confirmation email<input name="email" type="email" autoComplete="email" defaultValue={session.email || ''} maxLength={254} required /></label>
+      <label>Email address<input name="email" type="email" autoComplete="email" defaultValue={session.email || ''} maxLength={254} required /></label>
       <label>Country<input value="India" autoComplete="shipping country-name" readOnly /></label>
     </fieldset>
     <p className="commerce-email">{phoneCheckout ? 'Verified mobile' : 'Order email'} <strong>{phoneCheckout ? session.phoneNumber : session.email}</strong></p>

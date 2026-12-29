@@ -205,7 +205,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       const receiptEmail = typeof body.email === 'string' ? body.email.trim() : null;
       if ((phoneCheckout || body.email !== undefined) &&
           (!receiptEmail || receiptEmail.length > 254 || !receiptEmailPattern.test(receiptEmail))) {
-        fail(400, 'Enter a valid email address for your purchase confirmation.');
+        fail(400, 'Enter a valid email address.');
       }
       const ref = orders.doc(body.id);
       const existing = (await ref.get()).data();
