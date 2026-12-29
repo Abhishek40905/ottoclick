@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Lock } from 'lucide-react';
+import { Lock, Minus, Plus } from 'lucide-react';
 import { customerAuth, firebaseConfigured } from '../lib/firebaseClient.js';
 import {
   commerceRequest, formatPrice, loadRazorpay,
@@ -25,7 +25,10 @@ export function ProductPurchase({ slug }) {
   const [quantity, setQuantity] = useState(1);
   if (!result?.offer) return <p className="commerce-purchase" role="status">{result ? 'Online ordering is currently unavailable.' : 'Checking online availability…'}</p>;
   const packs = availablePacks(result.offer);
-  const selected = packs.find(pack => pack.quantity === quantity) ?? packs[0];
+  const selectedIndex = Math.max(0, packs.findIndex(pack => pack.quantity === quantity));
+  const selected = packs[selectedIndex];
+  const previous = packs[selectedIndex - 1];
+  const next = packs[selectedIndex + 1];
   return <div className="commerce-purchase">
     <fieldset className="fireguard-packs">
       <legend>Choose your pack</legend>
@@ -37,7 +40,18 @@ export function ProductPurchase({ slug }) {
         </label>)}
       </div>
     </fieldset>
-    <a className="button" href={checkoutHref(slug, selected.quantity)}>Buy now</a>
+    <div className="fireguard-buy-row">
+      <div className="fireguard-stepper" role="group" aria-label="Fireguard quantity">
+        <button type="button" aria-label="Decrease quantity" disabled={!previous} onClick={() => setQuantity(previous.quantity)}>
+          <Minus size={16} aria-hidden="true" />
+        </button>
+        <span aria-live="polite" aria-atomic="true" aria-label={`${selected.quantity} Fireguards`}>{selected.quantity}</span>
+        <button type="button" aria-label="Increase quantity" disabled={!next} onClick={() => setQuantity(next.quantity)}>
+          <Plus size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <a className="button" href={checkoutHref(slug, selected.quantity)}>Buy now</a>
+    </div>
   </div>;
 }
 
