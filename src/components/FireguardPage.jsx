@@ -1,41 +1,9 @@
-import { useRef, useState } from 'react';
-import { CirclePlay, X } from 'lucide-react';
+import { useState } from 'react';
 import { fireguardImages, fireguardProduct } from '../data/fireguard.js';
 import { ProductPurchase } from './Commerce.jsx';
 
 const panelPhoto = fireguardImages.find(image => image.file === 'electrical-panel');
 const videoUrl = '/assets/fireguard/fireguard-video.mp4';
-
-function FireguardVideo() {
-  const dialog = useRef(null);
-  const player = useRef(null);
-
-  function watch(event) {
-    if (!dialog.current?.showModal || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    dialog.current.showModal();
-    // Keep the native play control available if the browser blocks playback.
-    player.current.play().catch(() => {});
-  }
-
-  return <>
-    <a className="fireguard-watch" href={videoUrl} onClick={watch} aria-haspopup="dialog">
-      <CirclePlay size={22} aria-hidden="true" /> Watch Fireguard video <span>0:59</span>
-    </a>
-    <dialog ref={dialog} className="fireguard-video" aria-label="Ottoclick Fireguard video" data-lenis-prevent
-      onClose={() => player.current.pause()}
-      onClick={event => { if (event.target === event.currentTarget) dialog.current.close(); }}>
-      <div>
-        <strong>Ottoclick Fireguard</strong>
-        <button type="button" aria-label="Close video" onClick={() => dialog.current.close()}><X size={20} /></button>
-      </div>
-      <video ref={player} src={videoUrl} aria-label="Ottoclick Fireguard" controls playsInline preload="none"
-        width="720" height="1280">
-        <a href={videoUrl}>Open the Fireguard video</a>
-      </video>
-    </dialog>
-  </>;
-}
 
 export default function FireguardPage() {
   const [selected, setSelected] = useState(0);
@@ -55,7 +23,6 @@ export default function FireguardPage() {
             <img src={image.src} alt="" />
           </button>)}
         </div>
-        <FireguardVideo />
       </div>
       <div className="pdp-hero-copy">
         <span className="ref-eyebrow">FIRE SAFETY</span>
@@ -69,6 +36,16 @@ export default function FireguardPage() {
         <ProductPurchase slug={fireguardProduct.slug} />
         <a className="button ref-button-soft" href="/contact-us/?product=Ottoclick%20Fireguard">Ask about Fireguard</a>
       </div>
+      <figure className="fireguard-demo">
+        <figcaption>
+          <span className="ref-eyebrow">Product demo · 0:59</span>
+          <h2>Fireguard in action</h2>
+        </figcaption>
+        <video src={videoUrl} poster="/assets/fireguard/fireguard-video-poster.jpg"
+          aria-label="Ottoclick Fireguard demonstration" controls playsInline preload="none" width="720" height="1280">
+          <a href={videoUrl}>Open the Fireguard video</a>
+        </video>
+      </figure>
     </section>
     <section className="fireguard-guide" aria-labelledby="fireguard-guide-title">
       <div>
