@@ -184,8 +184,13 @@ function DeliveryForm({ product, session, selection }) {
       <label>City<input name="city" autoComplete="shipping address-level2" maxLength={80} required /></label>
       <label>State or union territory<input name="state" autoComplete="shipping address-level1" maxLength={80} required /></label>
       <label>PIN code<input name="pin" inputMode="numeric" autoComplete="shipping postal-code" pattern="[1-9][0-9]{5}" maxLength={6} required /></label>
-      <label>Email for receipt (optional)<input name="email" type="email" autoComplete="email" maxLength={254} /></label>
       <label>Country<input value="India" autoComplete="shipping country-name" readOnly /></label>
+      <div className="commerce-wide">
+        <label>Email for receipt (optional)
+          <input name="email" type="email" autoComplete="email" maxLength={254} aria-describedby="receipt-email-help" />
+        </label>
+        <small id="receipt-email-help">You can leave this blank and still pay. Enter your email to receive an order confirmation.</small>
+      </div>
     </fieldset>
     <p className="commerce-email">{phoneCheckout ? 'Verified mobile' : 'Order email'} <strong>{phoneCheckout ? session.phoneNumber : session.email}</strong></p>
     {message && <p role="status">{message}</p>}
