@@ -6,15 +6,19 @@ export function isProductionProject(id) {
     && !id.startsWith('demo-') && id !== 'ottoclick-staging';
 }
 const MAX_QUANTITY = 5;
-const BUNDLE_QUANTITIES = [2, 5];
+const PACK_SIZE_BY_QUANTITY = [1, 2, 1, 2, 5];
 const validAmount = amount => Number.isInteger(amount) && amount >= 100 && amount <= 100000000;
 
 function packOptions(offer) {
   if (!offer?.pack_amounts || offer.pack_amounts[1] !== offer.unit_amount) return null;
-  const packs = Array.from({ length: MAX_QUANTITY }, (_, index) => {
+  if (![1, 2, 5].every(size => validAmount(offer.pack_amounts[size]))) return null;
+  const packs = PACK_SIZE_BY_QUANTITY.map((packSize, index) => {
     const quantity = index + 1;
-    const amount = BUNDLE_QUANTITIES.includes(quantity) ? offer.pack_amounts[quantity] : offer.unit_amount * quantity;
-    return { quantity, amount };
+    const packCount = quantity / packSize;
+    return {
+      quantity, amount: packCount * offer.pack_amounts[packSize],
+      pack_size: packSize, pack_count: packCount,
+    };
   });
   return packs.every(({ amount }) => validAmount(amount)) ? packs : null;
 }
@@ -239,9 +243,8 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       }
       const selected = await offer(body.product);
       if (!selected) fail(404, 'This product is available by quote.');
-      const amount = selected.pack_options
-        ? selected.pack_options.find(pack => pack.quantity === quantity)?.amount
-        : selected.unit_amount * quantity;
+      const pack = selected.pack_options?.find(option => option.quantity === quantity);
+      const amount = selected.pack_options ? pack?.amount : selected.unit_amount * quantity;
       if (amount === undefined) fail(400, 'This quantity is currently unavailable.');
       if (body.expectedAmount !== amount) fail(409, 'The price changed. Reload checkout to confirm the new total.');
       const address = shippingAddress(body.shipping);
@@ -250,7 +253,9 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
           id: body.id, user_id: user.uid, customer_email: user.email_verified === true ? user.email : null,
           ...(receiptEmail && { receipt_email: receiptEmail }),
           ...(phoneCheckout && { customer_phone: user.phone_number }), product_slug: body.product,
-          product_title: selected.title, quantity, unit_amount: selected.unit_amount, amount, payment_mode: paymentMode, shipping_address: address,
+          product_title: selected.title, quantity,
+          ...(pack && { pack_size: pack.pack_size, pack_count: pack.pack_count }),
+          unit_amount: selected.unit_amount, amount, payment_mode: paymentMode, shipping_address: address,
           currency: 'INR', created_at: new Date().toISOString(), paid_at: null,
           razorpay_order_id: null, razorpay_payment_id: null,
         });

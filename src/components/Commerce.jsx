@@ -12,10 +12,11 @@ const phoneCheckout = import.meta.env.OTTOCLICK_PHONE_CHECKOUT;
 
 const checkoutHref = (slug, quantity) => `/checkout/${encodeURIComponent(slug)}/?quantity=${quantity}`;
 const productHref = slug => `/product/${encodeURIComponent(slug)}/`;
-function packLabel(quantity) {
+function packLabel({ quantity, pack_size: size, pack_count: count }) {
   if (quantity === 1) return 'Single unit';
-  if (quantity === 2 || quantity === 5) return `Pack of ${quantity}`;
-  return `${quantity} units`;
+  if (count > 1 && size > 1) return `${quantity} units (${count} packs of ${size})`;
+  if (size > 1 || quantity === 2 || quantity === 5) return `Pack of ${quantity}`;
+  return `${quantity} individual units`;
 }
 
 function availablePacks(offer) {
@@ -40,7 +41,7 @@ export function ProductPurchase({ slug }) {
         {packs.map(pack => <label className="fireguard-pack" key={pack.quantity}>
           <input type="radio" name="fireguard-pack" checked={pack.quantity === selected.quantity}
             onChange={() => setQuantity(pack.quantity)} />
-          <span>{packLabel(pack.quantity)}<strong>{formatPrice(pack.amount)}</strong></span>
+          <span>{packLabel(pack)}<strong>{formatPrice(pack.amount)}</strong></span>
         </label>)}
       </div>
     </fieldset>
@@ -186,7 +187,7 @@ export function CheckoutPage({ product }) {
       {quote?.admin_only && <p role="status"><strong>Live payment preview.</strong> Only approved admins can place an order. Razorpay will charge the actual total.</p>}
       <div className="commerce-summary">
         <img src={product.image} alt="" />
-        <div><h2>{product.title}</h2>{pack && <p>{packLabel(pack.quantity)}</p>}</div>
+        <div><h2>{product.title}</h2>{pack && <p>{packLabel(pack)}</p>}</div>
         {pack && <div className="commerce-total"><small>Total</small><strong>{formatPrice(pack.amount)}</strong></div>}
       </div>
       {!result ? <p role="status">Checking availability…</p>
