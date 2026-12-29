@@ -3,10 +3,11 @@ import { defineSecret, defineString } from 'firebase-functions/params';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 
 const smtpPassword = defineSecret('FIREGUARD_SMTP_PASSWORD');
-const smtpHost = defineString('FIREGUARD_SMTP_HOST', { default: 'mail.ottoclick.in' });
-const smtpUser = defineString('FIREGUARD_SMTP_USERNAME', { default: 'support@ottoclick.in' });
-const from = defineString('FIREGUARD_RECEIPT_FROM', { default: 'Ottoclick <support@ottoclick.in>' });
+const smtpHost = defineString('FIREGUARD_SMTP_HOST');
+const smtpUser = defineString('FIREGUARD_SMTP_USERNAME');
+const from = defineString('FIREGUARD_RECEIPT_FROM');
 const leaseMs = 120_000;
+const maxAttempts = 5;
 
 export const deliverFireguardReceipt = onDocumentCreated({
   document: 'fireguard_receipts/{orderId}',
@@ -21,19 +22,27 @@ export const deliverFireguardReceipt = onDocumentCreated({
   const { ref } = receipt;
   const mail = await ref.firestore.runTransaction(async transaction => {
     const job = (await transaction.get(ref)).data();
-    if (!job || job.sent_at) return null;
+    if (!job || job.sent_at || job.failed_at) return null;
     if (job.lease_expires_at > Date.now()) throw new Error('Receipt delivery is already running.');
-    transaction.update(ref, { lease_expires_at: Date.now() + leaseMs });
+    const attempts = job.attempts ?? 0;
+    if (attempts >= maxAttempts) {
+      transaction.update(ref, { failed_at: new Date(), lease_expires_at: 0 });
+      return null;
+    }
+    transaction.update(ref, { attempts: attempts + 1, lease_expires_at: Date.now() + leaseMs });
     return job;
   });
   if (!mail) return;
 
   try {
+    const host = smtpHost.value();
+    // Google displays app passwords in groups separated by spaces.
+    const pass = host === 'smtp.gmail.com' ? smtpPassword.value().replace(/\s/g, '') : smtpPassword.value();
     const transport = nodemailer.createTransport({
-      host: smtpHost.value(),
+      host,
       port: 465,
       secure: true,
-      auth: { user: smtpUser.value(), pass: smtpPassword.value() },
+      auth: { user: smtpUser.value(), pass },
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 20_000,
