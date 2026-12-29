@@ -1,3 +1,4 @@
+import { checkoutDetails } from '../lib/checkoutDetails.js';
 import { useState } from 'react';
 import { Lock, Minus, Plus } from 'lucide-react';
 import { customerAuth } from '../lib/firebaseClient.js';
@@ -85,11 +86,31 @@ function DeliveryForm({ product, session, selection }) {
   const [order, setOrder] = useState(null);
   const busy = state === 'opening' || state === 'verifying';
 
-  async function pay(event) {
+  const [details, setDetails] = useState(null);
+  const [editing, setEditing] = useState(true);
+  const verified = Boolean(session && details && session.phoneNumber === details.shipping.phone);
+
+  function review(event) {
     event.preventDefault();
-    if (busy) return;
-    const { email: inputEmail, ...shipping } = Object.fromEntries(new FormData(event.currentTarget));
-    const email = inputEmail?.trim() || undefined;
+    const { email, ...shipping } = Object.fromEntries(new FormData(event.currentTarget));
+    const result = checkoutDetails({ shipping, email });
+    if (result.error) {
+      setMessage(result.error);
+      return;
+    }
+    setDetails(result);
+    setMessage('');
+    setEditing(false);
+  }
+
+  function edit() {
+    setMessage('');
+    setEditing(true);
+  }
+
+  async function pay() {
+    if (busy || !verified) return;
+    const { shipping, email } = details;
     setState('opening');
     setMessage('');
     try {
@@ -150,24 +171,39 @@ function DeliveryForm({ product, session, selection }) {
     </div>;
   }
 
-  return <form className="commerce-stack" onSubmit={pay}>
-    <fieldset className="commerce-fields" disabled={Boolean(order) || busy}>
+  const delivery = details?.shipping;
+  if (editing) return <form className="commerce-stack" onSubmit={review}>
+    <fieldset className="commerce-fields">
       <legend>Delivery information</legend>
-      <label>Full name<input name="name" autoComplete="shipping name" defaultValue={session.displayName || ''} maxLength={100} required /></label>
-      <label>Mobile number<input name="phone" type="tel" defaultValue={session.phoneNumber || ''} autoComplete="shipping tel" pattern="(?:\+91)?[6-9][0-9]{9}" placeholder="10-digit Indian mobile number" required /></label>
-      <label className="commerce-wide">Street address<textarea name="address" autoComplete="shipping street-address" maxLength={240} rows={3} required /></label>
-      <label>City<input name="city" autoComplete="shipping address-level2" maxLength={80} required /></label>
-      <label>State or union territory<input name="state" autoComplete="shipping address-level1" maxLength={80} required /></label>
-      <label>PIN code<input name="pin" inputMode="numeric" autoComplete="shipping postal-code" pattern="[1-9][0-9]{5}" maxLength={6} required /></label>
-      <label>Email for receipt (optional)<input name="email" type="email" autoComplete="email" maxLength={254} /></label>
+      <label>Full name<input name="name" autoComplete="shipping name" defaultValue={delivery?.name ?? session?.displayName ?? ''} maxLength={100} required /></label>
+      <label>Mobile number<input name="phone" type="tel" defaultValue={delivery?.phone ?? session?.phoneNumber ?? ''} autoComplete="shipping tel" pattern="(?:\+91)?[6-9][0-9]{9}" placeholder="10-digit Indian mobile number" required /></label>
+      <label className="commerce-wide">Street address<textarea name="address" defaultValue={delivery?.address} autoComplete="shipping street-address" maxLength={240} rows={3} required /></label>
+      <label>City<input name="city" defaultValue={delivery?.city} autoComplete="shipping address-level2" maxLength={80} required /></label>
+      <label>State or union territory<input name="state" defaultValue={delivery?.state} autoComplete="shipping address-level1" maxLength={80} required /></label>
+      <label>PIN code<input name="pin" defaultValue={delivery?.pin} inputMode="numeric" autoComplete="shipping postal-code" pattern="[1-9][0-9]{5}" maxLength={6} required /></label>
+      <label>Email for receipt (optional)<input name="email" defaultValue={details?.email} type="email" autoComplete="email" maxLength={254} /></label>
       <label>Country<input value="India" autoComplete="shipping country-name" readOnly /></label>
     </fieldset>
-    <p className="commerce-email">Verified mobile <strong>{session.phoneNumber}</strong></p>
-    {message && <p role="status">{message}</p>}
-    <div>
-      <button className="button" type="submit" disabled={busy}><Lock size={16} />{busy ? (state === 'verifying' ? 'Verifying payment…' : 'Opening checkout…') : `Pay ${formatPrice(amount)} with Razorpay`}</button>
-    </div>
+    {message && <p role="alert" className="commerce-error">{message}</p>}
+    <p>We’ll ask you to verify your mobile number by SMS if needed.</p>
+    <button className="button" type="submit">Review delivery details</button>
   </form>;
+
+  return <div className="commerce-stack">
+    <div className="commerce-email">
+      <h2>Deliver to {delivery.name}</h2>
+      <p>{delivery.address}, {delivery.city}, {delivery.state} {delivery.pin}, India</p>
+      {details.email && <p>Receipt email: {details.email}</p>}
+    </div>
+    {!verified ? <PhoneSignIn details={details} onEdit={order ? undefined : edit} /> : <>
+      <p>Verified mobile <strong>{delivery.phone}</strong></p>
+      {message && <p role="status">{message}</p>}
+      <div className="commerce-row">
+        <button className="button" type="button" onClick={pay} disabled={busy}><Lock size={16} />{busy ? (state === 'verifying' ? 'Verifying payment…' : 'Opening checkout…') : `Pay ${formatPrice(amount)} with Razorpay`}</button>
+        {!order && <button type="button" className="commerce-text-button" disabled={busy} onClick={edit}>Edit delivery details</button>}
+      </div>
+    </>}
+  </div>;
 }
 
 export function CheckoutPage({ product }) {
@@ -191,8 +227,7 @@ export function CheckoutPage({ product }) {
           : !quote ? <p>Online purchase is unavailable for this product. <a href={`/contact-us/?product=${encodeURIComponent(product.title)}`}>Request a quote</a></p>
             : !selection ? <p role="alert">This option is unavailable. <a href={productHref(product.slug)}>Choose individual units or a pack</a></p>
               : loading ? <p role="status">Checking your sign-in…</p>
-                : session && phoneSignedIn ? <DeliveryForm key={session.uid} product={product} session={session} selection={selection} />
-                  : <PhoneSignIn />}
+                : <DeliveryForm key={product.slug} product={product} session={phoneSignedIn ? session : null} selection={selection} />}
     </div>
   </section>;
 }

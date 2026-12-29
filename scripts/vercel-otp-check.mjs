@@ -1,3 +1,4 @@
+import { checkoutDetails } from '../src/lib/checkoutDetails.js';
 import { cert, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { reserveSms } from '../functions/otp-limits.js';
@@ -26,13 +27,17 @@ export function otpCheck(resolveService) {
     if (req.headers['content-type']?.split(';')[0] !== 'application/json') return res.writeHead(415).end();
     let phone;
     try {
-      let body = '';
+      const chunks = [];
+      let size = 0;
       for await (const chunk of req) {
-        body += chunk;
-        if (body.length > 128) return res.writeHead(413).end();
+        const bytes = Buffer.from(chunk);
+        size += bytes.length;
+        if (size > 4096) return res.writeHead(413).end();
+        chunks.push(bytes);
       }
-      phone = JSON.parse(body)?.phone;
-      if (typeof phone !== 'string' || !/^\+91[6-9]\d{9}$/.test(phone)) return res.writeHead(400).end();
+      const details = checkoutDetails(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      if (details.error) return res.writeHead(400).end();
+      phone = details.shipping.phone;
     } catch {
       return res.writeHead(400).end();
     }

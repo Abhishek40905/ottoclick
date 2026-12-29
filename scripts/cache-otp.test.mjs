@@ -39,16 +39,33 @@ test('only the public Fireguard price can enter the CDN cache', async t => {
 test('OTP preflight validates requests, uses a server-supplied IP and fails closed', async () => {
   const headers = { origin: 'https://ottoclick.in', 'sec-fetch-site': 'same-origin',
     'content-type': 'application/json', 'x-vercel-forwarded-for': '192.0.2.1' };
-  const input = {phone: '+919000000001', ip: 'ignored'};
+  const shipping = { name: 'Test Buyer', phone: '9000000001', address: '123 Test Street', city: 'Kanpur', state: 'Uttar Pradesh', pin: '208001' };
+  const input = { shipping, ip: 'ignored' };
+  let reservations = 0;
   const check = async (body, overrides = {}, wait = 0) => {
     const req = Object.assign(Readable.from([JSON.stringify(body)]), { method:'POST', headers:{ ...headers, ...overrides } });
     return otpCheck(() => async (phone, ip) => {
-      assert.equal(phone, input.phone);
+      reservations++;
+      assert.equal(phone, '+919000000001');
       assert.equal(ip, '192.0.2.1');
       return wait;
     })(req, mockResponse());
   };
+  assert.equal((await check({ phone: '+919000000001' })).status, 400);
+  for (const field of Object.keys(shipping)) {
+    for (const value of [undefined, '   ', 42]) {
+      assert.equal((await check({ shipping: { ...shipping, [field]: value } })).status, 400);
+    }
+  }
+  for (const invalid of [{ pin: '011111' }, { phone: '5000000000' }, { city: '---' }, { address: 'x'.repeat(241) }]) {
+    assert.equal((await check({ shipping: { ...shipping, ...invalid } })).status, 400);
+  }
+  assert.equal((await check({ shipping, email: 'invalid' })).status, 400);
+  assert.equal((await check({ shipping, email: 'x'.repeat(4096) })).status, 413);
+  assert.equal(reservations, 0);
   assert.equal((await check(input)).status, 204);
+  assert.equal((await check({ shipping: { ...shipping, phone: '+919000000001', city: 'कानपुर' }, email: 'buyer@example.org' })).status, 204);
+  assert.equal(reservations, 2);
   assert.equal((await check(input, { origin: 'https://other.invalid' })).status, 403);
   assert.equal((await check({ phone: '+10000000000' })).status, 400);
   assert.equal((await check(input, { 'x-vercel-forwarded-for': undefined })).status, 503);

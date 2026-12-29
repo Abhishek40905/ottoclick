@@ -3,8 +3,8 @@ import { RecaptchaVerifier, signInWithPhoneNumber } from 'firebase/auth';
 import { customerAuth } from '../lib/firebaseClient.js';
 import { duration, pauseSending, remaining, resetErrors, wrongCode } from '../lib/otpGuard.js';
 
-export default function PhoneSignIn() {
-  const [number, setNumber] = useState('');
+export default function PhoneSignIn({ details, onEdit }) {
+  const { phone } = details.shipping;
   const [code, setCode] = useState('');
   const [confirmation, setConfirmation] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -48,12 +48,11 @@ export default function PhoneSignIn() {
         resetErrors();
       } else {
         verifier.current ??= new RecaptchaVerifier(customerAuth, captcha.current, { size: 'invisible' });
-        const phone = '+91' + number;
         await verifier.current.verify();
         if (remaining('send') || remaining('locked')) return;
         const response = await fetch('/api/otp-check', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ phone }), cache: 'no-store',
+          body: JSON.stringify(details), cache: 'no-store',
         });
         if (response.status === 429) {
           pauseSending(Math.min(300, Number(response.headers.get('Retry-After')) || 300));
@@ -87,13 +86,11 @@ export default function PhoneSignIn() {
   if (!customerAuth) return <p>Customer sign-in is currently unavailable.</p>;
   return <form className="commerce-stack" onSubmit={submit}>
     {confirmation
-      ? <p>Enter the six-digit code sent to <strong>+91 {number}</strong>.</p>
-      : <p>Enter your Indian mobile number to receive a sign-in code by SMS.</p>}
-    <fieldset className="commerce-fields" disabled={busy || Boolean(locked)}>
-      {confirmation
-        ? <label>One-time code<input key="code" name="code" value={code} onChange={event => setCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
-        : <label>Mobile number (+91)<input key="number" name="mobile" value={number} onChange={event => setNumber(event.target.value)} type="tel" inputMode="numeric" autoComplete="tel-national" pattern="[6-9][0-9]{9}" maxLength={10} required /></label>}
-    </fieldset>
+      ? <p>Enter the six-digit code sent to <strong>{phone}</strong>.</p>
+      : <p>Verify your delivery mobile number <strong>{phone}</strong> by SMS.</p>}
+    {confirmation && <fieldset className="commerce-fields" disabled={busy || Boolean(locked)}>
+      <label>One-time code<input name="code" value={code} onChange={event => setCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
+    </fieldset>}
     {!confirmation && <p>Google processes your phone number for SMS verification and abuse prevention.</p>}
     <div ref={captcha} />
     {message && <p role="alert" className="commerce-error">{message}</p>}
@@ -103,7 +100,8 @@ export default function PhoneSignIn() {
       <button type="submit" className="button" disabled={busy || Boolean(blocked)}>
         {confirmation ? (busy ? 'Verifying…' : 'Verify code') : (busy ? 'Sending…' : 'Send code')}
       </button>
-      {confirmation && <button type="button" className="commerce-text-button" disabled={busy || Boolean(cooldown)} onClick={startOver}>Use another number or request a new code</button>}
+      {confirmation && <button type="button" className="commerce-text-button" disabled={busy || Boolean(cooldown)} onClick={startOver}>Request a new code</button>}
+      {onEdit && (!confirmation || !cooldown) && <button type="button" className="commerce-text-button" disabled={busy} onClick={onEdit}>Edit delivery details</button>}
     </div>
   </form>;
 }
