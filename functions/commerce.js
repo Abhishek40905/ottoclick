@@ -76,7 +76,7 @@ function shippingAddress(input) {
   return address;
 }
 
-export function createCommerceHandler({ db, auth, env = process.env, fetcher = fetch, live = false, adminOnly = false }) {
+export function createCommerceHandler({ db, auth, env = process.env, fetcher = fetch, live = false, adminOnly = false, phoneCheckout = false }) {
   const { RAZORPAY_KEY_ID: keyId, RAZORPAY_KEY_SECRET: keySecret, RAZORPAY_WEBHOOK_SECRET: webhookSecret } = env;
   const paymentMode = live ? 'live' : 'test';
   const keyPattern = live ? /^rzp_live_[a-zA-Z0-9]+$/ : /^rzp_test_[a-zA-Z0-9]+$/;
@@ -85,7 +85,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
   const orders = db.collection(live ? 'live_store_orders' : 'store_orders');
   const offers = db.collection(live ? 'live_store_offers' : 'store_offers');
 
-  async function customer(request) {
+  async function customer(request, { checkout = false, admin = adminOnly } = {}) {
     const match = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') || '');
     if (!match) fail(401, 'Sign in to continue.');
     let token;
@@ -94,8 +94,11 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
     } catch {
       fail(401, 'Sign in again to continue.');
     }
-    if (!token.email || token.email_verified !== true) fail(401, 'Sign in with a verified email to continue.');
-    if (adminOnly && token.admin !== true) fail(403, 'This live payment preview requires an approved admin account.');
+    const verifiedEmail = Boolean(token.email && token.email_verified === true);
+    const verifiedPhone = /^\+91[6-9]\d{9}$/.test(token.phone_number || '') && token.firebase?.sign_in_provider === 'phone';
+    if (admin && (!verifiedEmail || token.admin !== true)) fail(403, 'Site admin access is required.');
+    if (phoneCheckout && checkout && !verifiedPhone) fail(401, 'Sign in with a mobile number and SMS code to check out.');
+    if (!verifiedEmail && !(phoneCheckout && verifiedPhone)) fail(401, 'Sign in with a verified account to continue.');
     return token;
   }
 
@@ -165,8 +168,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       return { orders: snapshot.docs.map(doc => doc.data()).filter(order => order.razorpay_order_id).map(projectHistory) };
     }],
     'admin-orders': ['GET', async (request, url) => {
-      const user = await customer(request);
-      if (user.admin !== true) fail(403, 'Site admin access is required.');
+      await customer(request, { admin: true });
       const page = Number(url.searchParams.get('page') || 0);
       if (!Number.isInteger(page) || page < 0 || page > 200) fail(400, 'Invalid page.');
       const pageSize = 25;
@@ -175,7 +177,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
     }],
     'create-order': ['POST', async request => {
       if (!configured) fail(503, 'Online checkout is not available yet.');
-      const user = await customer(request);
+      const user = await customer(request, { checkout: true });
       const body = parseBody(await requestBody(request));
       if (body.product !== FIREGUARD_SLUG) fail(404, 'Online checkout is available for Ottoclick Fireguard.');
       const quantity = body.quantity === undefined ? 1 : body.quantity;
@@ -201,7 +203,8 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       const address = shippingAddress(body.shipping);
       try {
         await ref.create({
-          id: body.id, user_id: user.uid, customer_email: user.email, product_slug: body.product,
+          id: body.id, user_id: user.uid, customer_email: user.email_verified === true ? user.email : null,
+          ...(phoneCheckout && { customer_phone: user.phone_number }), product_slug: body.product,
           product_title: selected.title, quantity, unit_amount: selected.unit_amount, amount, payment_mode: paymentMode, shipping_address: address,
           currency: 'INR', created_at: new Date().toISOString(), paid_at: null,
           razorpay_order_id: null, razorpay_payment_id: null,

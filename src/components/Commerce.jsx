@@ -7,7 +7,10 @@ import {
   commerceRequest, formatPrice, loadRazorpay,
   startGoogleSignIn, useCustomerSession, useOffer,
 } from '../lib/commerceClient.js';
+import PhoneSignIn from './PhoneSignIn.jsx';
 import './commerce.css';
+
+const phoneCheckout = import.meta.env.OTTOCLICK_PHONE_CHECKOUT;
 
 const checkoutHref = slug => `/checkout/${encodeURIComponent(slug)}/`;
 const productHref = slug => `/product/${encodeURIComponent(slug)}/`;
@@ -26,7 +29,7 @@ export function ProductPurchase({ slug }) {
   </div>;
 }
 
-function GoogleSignIn() {
+function GoogleSignIn({ legacy = false }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   async function signIn() {
@@ -43,7 +46,7 @@ function GoogleSignIn() {
 
   if (!firebaseConfigured) return <p>Customer sign-in is currently unavailable.</p>;
   return <div className="commerce-stack">
-    <p>Use your Google account to check out and view your orders.</p>
+    <p>{legacy ? 'Use the Google account you ordered with to view past orders and link your mobile number.' : 'Use your Google account to check out and view your orders.'}</p>
     {message && <p role="alert" className="commerce-error">{message}</p>}
     <button type="button" className="button" onClick={signIn} disabled={busy}>{busy ? 'Opening Google…' : 'Continue with Google'}</button>
   </div>;
@@ -53,6 +56,7 @@ function OrderHistory({ session }) {
   const [history, setHistory] = useState({ loading: true });
   const [revision, setRevision] = useState(0);
   const [signOutError, setSignOutError] = useState('');
+  const [phoneLinked, setPhoneLinked] = useState(false);
   useEffect(() => {
     let active = true;
     if (import.meta.env.OTTOCLICK_LIVE_CHECKOUT) {
@@ -90,9 +94,11 @@ function OrderHistory({ session }) {
 
   return <div className="commerce-stack">
     <div className="commerce-row">
-      <p className="commerce-email">Signed in as <strong>{session.email}</strong></p>
+      <p className="commerce-email">Signed in as <strong>{session.phoneNumber || session.email}</strong></p>
       <button type="button" className="commerce-text-button" onClick={signOut}>Sign out</button>
     </div>
+    {phoneLinked && <p role="status">Mobile number linked. You can now sign in with SMS to access these orders.</p>}
+    {phoneCheckout && !session.phoneNumber && !phoneLinked && <PhoneSignIn linkUser={session} onLinked={() => setPhoneLinked(true)} />}
     {signOutError && <p className="commerce-error" role="alert">{signOutError}</p>}
     <div className="commerce-row">
       <h2>Your orders</h2>
@@ -123,7 +129,10 @@ export function AccountPage() {
       <h1>My account</h1>
       {loading ? <p role="status">Checking your sign-in…</p>
         : session ? <OrderHistory key={session.uid} session={session} />
-          : <GoogleSignIn />}
+          : phoneCheckout ? <div className="commerce-stack">
+            <PhoneSignIn />
+            <details><summary>Access orders placed with Google</summary><GoogleSignIn legacy /></details>
+          </div> : <GoogleSignIn />}
     </div>
   </section>;
 }
@@ -159,7 +168,7 @@ function DeliveryForm({ product, session, quote }) {
         currency: paymentOrder.currency,
         name: 'Ottoclick',
         description: `${product.title} × ${quantity}`,
-        prefill: { name: paymentOrder.recipient, contact: paymentOrder.phone, email: session.email },
+        prefill: { name: paymentOrder.recipient, contact: paymentOrder.phone, email: session.email || undefined },
         theme: { color: '#3e3881' },
         modal: { ondismiss: () => {
           if (!submitted) {
@@ -210,14 +219,14 @@ function DeliveryForm({ product, session, quote }) {
     <fieldset className="commerce-fields" disabled={Boolean(order) || busy}>
       <legend>Delivery information</legend>
       <label>Full name<input name="name" autoComplete="shipping name" defaultValue={session.displayName || ''} maxLength={100} required /></label>
-      <label>Mobile number<input name="phone" type="tel" autoComplete="shipping tel" pattern="(?:\+91)?[6-9][0-9]{9}" placeholder="10-digit Indian mobile number" required /></label>
+      <label>Mobile number<input name="phone" type="tel" defaultValue={session.phoneNumber || ''} autoComplete="shipping tel" pattern="(?:\+91)?[6-9][0-9]{9}" placeholder="10-digit Indian mobile number" required /></label>
       <label className="commerce-wide">Street address<textarea name="address" autoComplete="shipping street-address" maxLength={240} rows={3} required /></label>
       <label>City<input name="city" autoComplete="shipping address-level2" maxLength={80} required /></label>
       <label>State or union territory<input name="state" autoComplete="shipping address-level1" maxLength={80} required /></label>
       <label>PIN code<input name="pin" inputMode="numeric" autoComplete="shipping postal-code" pattern="[1-9][0-9]{5}" maxLength={6} required /></label>
       <label>Country<input value="India" autoComplete="shipping country-name" readOnly /></label>
     </fieldset>
-    <p className="commerce-email">Order email <strong>{session.email}</strong></p>
+    <p className="commerce-email">{phoneCheckout ? 'Verified mobile' : 'Order email'} <strong>{phoneCheckout ? session.phoneNumber : session.email}</strong></p>
     {message && <p role="status">{message}</p>}
     <div>
       <button className="button" type="submit" disabled={busy}><Lock size={16} />{busy ? (state === 'verifying' ? 'Verifying payment…' : 'Opening checkout…') : `Pay ${formatPrice(amount)} with Razorpay`}</button>
@@ -227,7 +236,7 @@ function DeliveryForm({ product, session, quote }) {
 
 export function CheckoutPage({ product }) {
   const result = useOffer(product.slug);
-  const { session, loading } = useCustomerSession();
+  const { session, loading, phoneSignedIn } = useCustomerSession();
   const quote = result?.offer;
   return <section className="commerce-page">
     <a className="commerce-back" href={productHref(product.slug)}>← Back to product</a>
@@ -244,8 +253,10 @@ export function CheckoutPage({ product }) {
         : result.error ? <p className="commerce-error" role="alert">{result.error}</p>
           : !quote ? <p>Online purchase is unavailable for this product. <a href={`/contact-us/?product=${encodeURIComponent(product.title)}`}>Request a quote</a></p>
             : loading ? <p role="status">Checking your sign-in…</p>
-              : session ? <DeliveryForm key={session.uid} product={product} session={session} quote={quote} />
-                : <GoogleSignIn />}
+              : session && (!phoneCheckout || phoneSignedIn) ? <DeliveryForm key={session.uid} product={product} session={session} quote={quote} />
+                : phoneCheckout ? <PhoneSignIn>
+                  <a href="/account/">Link a phone to your existing order account</a>
+                </PhoneSignIn> : <GoogleSignIn />}
     </div>
   </section>;
 }

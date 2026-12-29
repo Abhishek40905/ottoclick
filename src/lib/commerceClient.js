@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup } from 'firebase/auth';
+import { GoogleAuthProvider, onIdTokenChanged, signInWithPopup } from 'firebase/auth';
 import { customerAuth, firebaseConfigured } from './firebaseClient.js';
 
 let checkoutScript;
@@ -9,10 +9,19 @@ export function startGoogleSignIn() {
 }
 
 export function useCustomerSession() {
-  const [state, setState] = useState({ session: null, loading: firebaseConfigured });
+  const [state, setState] = useState({ session: null, loading: firebaseConfigured, phoneSignedIn: false });
   useEffect(() => {
     if (!customerAuth) return undefined;
-    return onAuthStateChanged(customerAuth, session => setState({ session, loading: false }));
+    let revision = 0;
+    const unsubscribe = onIdTokenChanged(customerAuth, async session => {
+      const current = ++revision;
+      const token = session?.phoneNumber ? await session.getIdTokenResult().catch(() => null) : null;
+      if (current === revision) setState({ session, loading: false, phoneSignedIn: token?.signInProvider === 'phone' });
+    });
+    return () => {
+      revision++;
+      unsubscribe();
+    };
   }, []);
   return state;
 }

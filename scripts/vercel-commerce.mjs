@@ -55,6 +55,7 @@ export default async function commerce(req, res) {
       auth = getAuth(app);
       handleCommerce = createCommerceHandler({
         db: database, auth, live: production || livePreview, adminOnly: livePreview,
+        phoneCheckout: process.env.OTTOCLICK_PHONE_CHECKOUT === '1',
       });
     }
 
