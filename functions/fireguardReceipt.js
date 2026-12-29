@@ -2,14 +2,16 @@ import nodemailer from 'nodemailer';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 
-const smtpUrl = defineSecret('FIREGUARD_SMTP_URL');
-const from = defineString('FIREGUARD_RECEIPT_FROM');
+const smtpPassword = defineSecret('FIREGUARD_SMTP_PASSWORD');
+const smtpHost = defineString('FIREGUARD_SMTP_HOST', { default: 'mail.ottoclick.in' });
+const smtpUser = defineString('FIREGUARD_SMTP_USERNAME', { default: 'support@ottoclick.in' });
+const from = defineString('FIREGUARD_RECEIPT_FROM', { default: 'Ottoclick <support@ottoclick.in>' });
 const leaseMs = 120_000;
 
 export const deliverFireguardReceipt = onDocumentCreated({
   document: 'fireguard_receipts/{orderId}',
   region: 'asia-south1',
-  secrets: [smtpUrl],
+  secrets: [smtpPassword],
   timeoutSeconds: 60,
   maxInstances: 3,
   retry: true,
@@ -27,14 +29,11 @@ export const deliverFireguardReceipt = onDocumentCreated({
   if (!mail) return;
 
   try {
-    const server = new URL(smtpUrl.value());
-    if (!['smtp:', 'smtps:'].includes(server.protocol)) throw new Error('Invalid SMTP URL.');
     const transport = nodemailer.createTransport({
-      host: server.hostname,
-      port: Number(server.port) || (server.protocol === 'smtps:' ? 465 : 587),
-      secure: server.protocol === 'smtps:',
-      requireTLS: true,
-      auth: { user: decodeURIComponent(server.username), pass: decodeURIComponent(server.password) },
+      host: smtpHost.value(),
+      port: 465,
+      secure: true,
+      auth: { user: smtpUser.value(), pass: smtpPassword.value() },
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 20_000,
