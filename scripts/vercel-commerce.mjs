@@ -36,7 +36,7 @@ export default async function commerce(req, res) {
         return res.writeHead(200, {
           'Content-Type': 'application/json',
           'Cache-Control': 'public, max-age=0, must-revalidate',
-          'Vercel-CDN-Cache-Control': 'public, s-maxage=300',
+          'Vercel-CDN-Cache-Control': 'public, s-maxage=86400',
         }).end(JSON.stringify({ offer }));
       }
     }

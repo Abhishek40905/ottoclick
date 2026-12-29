@@ -36,7 +36,7 @@ The storefront and search metadata compile from public/catalogue.json. It contai
 
 Admins can download a local catalogue draft. Save it as public/catalogue.json, put new images in public, check existing URLs and deploy through main. Old browser tabs keep their current release until reloaded. The build versions media URLs and bundles for the new deployment.
 
-Only successful public Fireguard offers get a five-minute Vercel cache. Creating an order checks the current Firestore offer, selection and price again. Keep all payment, customer and admin responses private.
+Vercel caches successful public Fireguard offers for 24 hours. When prices or availability change, clear the cached offer on Vercel to display the update immediately. Creating an order checks the current Firestore offer, selection and price again. Keep all payment, customer and admin responses private.
 
 ## Phone checkout
 

@@ -22,7 +22,8 @@ test('only the public Fireguard price can enter the CDN cache', async t => {
   };
   const price = await request(url);
   assert.equal(price.status, 200);
-  assert.equal(price.headers['Vercel-CDN-Cache-Control'], 'public, s-maxage=300');
+  assert.equal(price.headers['Vercel-CDN-Cache-Control'], 'public, s-maxage=86400');
+  assert.equal(price.headers['Cache-Control'], 'public, max-age=0, must-revalidate');
   for (const path of ['admin-orders', 'orders', 'image', 'offer&product=other', 'offer&product=ottoclick-fireguard&action=admin-orders']) {
     assert.match((await request('/api/commerce?action=' + path)).headers['Cache-Control'], /no-store/);
   }
