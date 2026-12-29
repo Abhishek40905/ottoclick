@@ -7,6 +7,8 @@ import { createCommerceHandler } from '../functions/commerce.js';
 const livePreview = process.env.VERCEL_GIT_COMMIT_REF === 'preview/fireguard-live';
 const projectId = 'ottoclick-staging';
 const production = process.env.VERCEL_ENV === 'production' && process.env.OTTOCLICK_RELEASE === 'production';
+const firebasePayments = production && process.env.OTTOCLICK_FIREBASE_PAYMENTS === '1';
+const paymentsUrl = `https://asia-south1-${projectId}.cloudfunctions.net/fireguardPayments`;
 let handleCommerce;
 let database;
 let auth;
@@ -44,6 +46,27 @@ export default async function commerce(req, res) {
     if (!production && process.env.VERCEL_ENV !== 'preview') {
       return send(res, Response.json({ error: 'Checkout is unavailable for this deployment.' }, { status: 404 }));
     }
+    const method = req.method;
+    const url = new URL(req.url, 'https://ottoclick.invalid');
+    const isImageRequest = ['image', 'upload-image'].includes(url.searchParams.get('action'));
+    if (firebasePayments && !isImageRequest) {
+      const upstream = new URL(paymentsUrl);
+      upstream.search = url.search;
+      const headers = new Headers();
+      for (const name of ['authorization', 'content-type', 'x-razorpay-signature']) {
+        if (typeof req.headers[name] === 'string') headers.set(name, req.headers[name]);
+      }
+      const response = await fetch(upstream, {
+        method,
+        headers,
+        redirect: 'error',
+        signal: AbortSignal.timeout(25000),
+        ...(method === 'POST' && { body: Readable.toWeb(req), duplex: 'half' }),
+      });
+      const body = await response.text();
+      res.writeHead(response.status, { 'Content-Type': response.headers.get('content-type') || 'application/json', 'Cache-Control': 'no-store' });
+      return res.end(body);
+    }
     if (!handleCommerce) {
       const serviceAccount = JSON.parse(process.env.OTTOCLICK_FIREBASE_SERVICE_ACCOUNT || '{}');
       if (serviceAccount.project_id !== projectId || process.env.VITE_FIREBASE_PROJECT_ID !== projectId ||
@@ -59,16 +82,14 @@ export default async function commerce(req, res) {
       });
     }
 
-    const method = req.method;
-    const url = new URL(req.url, 'https://ottoclick.invalid');
-    if (['image', 'upload-image'].includes(url.searchParams.get('action'))) {
+    if (isImageRequest) {
       return await imageRequest(req, res, url);
     }
     const headers = new Headers();
     for (const name of ['authorization', 'x-razorpay-signature']) {
       if (typeof req.headers[name] === 'string') headers.set(name, req.headers[name]);
     }
-    const request = new Request(new URL(req.url, 'https://ottoclick.invalid'), {
+    const request = new Request(url, {
       method, headers,
       ...(method === 'POST' && { body: Readable.toWeb(req), duplex: 'half' }),
     });

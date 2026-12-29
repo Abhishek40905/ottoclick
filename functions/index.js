@@ -14,6 +14,9 @@ const productionProject = defineString('OTTOCLICK_PRODUCTION_PROJECT', { default
 const keyId = defineSecret('RAZORPAY_KEY_ID');
 const keySecret = defineSecret('RAZORPAY_KEY_SECRET');
 const webhookSecret = defineSecret('RAZORPAY_WEBHOOK_SECRET');
+const liveKeyId = defineSecret('FIREGUARD_LIVE_RAZORPAY_KEY_ID');
+const liveKeySecret = defineSecret('FIREGUARD_LIVE_RAZORPAY_KEY_SECRET');
+const liveWebhookSecret = defineSecret('FIREGUARD_LIVE_RAZORPAY_WEBHOOK_SECRET');
 const enquiryRateSecret = defineSecret('ENQUIRY_RATE_SECRET');
 const enquiryRecipient = defineString('ENQUIRY_RECIPIENT', { default: '' });
 
@@ -26,24 +29,41 @@ export const commerce = onRequest({
   if (!live && project !== 'ottoclick-staging' && process.env.FUNCTIONS_EMULATOR !== 'true') {
     return res.status(503).json({ error: 'Checkout project is not configured.' });
   }
+  return serveCommerce(req, res, { live }, keyId, keySecret, webhookSecret);
+});
+
+export const fireguardPayments = onRequest({
+  region,
+  invoker: 'public',
+  maxInstances: 5,
+  secrets: [liveKeyId, liveKeySecret, liveWebhookSecret],
+}, (req, res) => {
+  const project = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT;
+  if (project !== 'ottoclick-staging' || process.env.FUNCTIONS_EMULATOR === 'true') {
+    return res.status(503).set('Cache-Control', 'no-store').json({ error: 'Checkout project is not configured.' });
+  }
+  return serveCommerce(req, res, { live: true, phoneCheckout: true }, liveKeyId, liveKeySecret, liveWebhookSecret);
+});
+
+async function serveCommerce(req, res, options, id, secret, hook) {
   const handler = createCommerceHandler({
-    db: getFirestore(), auth: getAuth(), live,
+    db: getFirestore(), auth: getAuth(), ...options,
     env: {
-      RAZORPAY_KEY_ID: keyId.value(),
-      RAZORPAY_KEY_SECRET: keySecret.value(),
-      RAZORPAY_WEBHOOK_SECRET: webhookSecret.value(),
+      RAZORPAY_KEY_ID: id.value(),
+      RAZORPAY_KEY_SECRET: secret.value(),
+      RAZORPAY_WEBHOOK_SECRET: hook.value(),
     },
   });
   const query = new URL(req.originalUrl, 'https://ottoclick.invalid');
   const headers = new Headers();
-  for (const name of ['authorization', 'x-razorpay-signature']) {
+  for (const name of ['authorization', 'content-type', 'x-razorpay-signature']) {
     if (req.get(name)) headers.set(name, req.get(name));
   }
   const response = await handler(new Request(query, {
     method: req.method, headers, ...(req.method === 'POST' && { body: req.rawBody }),
   }));
   res.status(response.status).set(Object.fromEntries(response.headers)).send(await response.text());
-});
+}
 
 export const inquiries = onRequest({
   region, cors: true, maxInstances: 5, secrets: [enquiryRateSecret],
