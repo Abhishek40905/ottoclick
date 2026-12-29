@@ -227,9 +227,9 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
         fail(400, 'Choose individual units or a pack.');
       }
       if (typeof body.id !== 'string' || !uuidPattern.test(body.id)) fail(400, 'Invalid checkout reference.');
-      const receiptEmail = typeof body.email === 'string' ? body.email.trim() : null;
-      if ((phoneCheckout || body.email !== undefined) &&
-          (!receiptEmail || receiptEmail.length > 254 || !receiptEmailPattern.test(receiptEmail))) {
+      const receiptEmail = typeof body.email === 'string' ? body.email.trim() : '';
+      if ((body.email != null && typeof body.email !== 'string') ||
+          (receiptEmail && (receiptEmail.length > 254 || !receiptEmailPattern.test(receiptEmail)))) {
         fail(400, 'Enter a valid email address.');
       }
       const ref = orders.doc(body.id);
@@ -239,7 +239,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
             (existing.payment_mode ?? 'test') !== paymentMode ||
             (purchaseType !== undefined && purchaseType !== (existing.purchase_type ?? (existing.pack_size > 1 ? 'pack' : 'individual'))) ||
             (existing.quantity ?? 1) !== quantity || existing.amount !== body.expectedAmount ||
-            (receiptEmail && existing.receipt_email !== receiptEmail)) {
+            (existing.receipt_email ?? '') !== receiptEmail) {
           fail(409, 'This checkout reference cannot be reused.');
         }
         if (!existing.razorpay_order_id) fail(409, 'This checkout attempt is incomplete. Start a new attempt.');

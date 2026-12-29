@@ -1,4 +1,5 @@
 import { functionsEndpoint } from './lib/commerceClient.js';
+import { whatsappSupport } from '../functions-receipts/support.js';
 /* oxlint-disable no-unused-vars -- legacy motion modules remain available for future campaign variants */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -1378,7 +1379,8 @@ function ContactPage() {
         <div className="reference-contact-list">
           <span><Phone size={16} /> <a href="tel:+918423466267" style={{ color: 'inherit', textDecoration: 'none' }}>+91 842 346 6267</a></span>
           <span><Phone size={16} /> <a href="tel:+919569548542" style={{ color: 'inherit', textDecoration: 'none' }}>+91 956 954 8542</a></span>
-          <span><MessageCircle size={16} /> <a href="https://wa.me/918423466267" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>+91 842 346 6267 (WhatsApp)</a></span>
+          <span><MessageCircle size={16} /> <a href="https://wa.me/918423466267" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>+91 842 346 6267 (WhatsApp enquiries)</a></span>
+          <span><MessageCircle size={16} /> <a href={whatsappSupport} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>+91 80047 45572 (WhatsApp support)</a></span>
           <span><Mail size={16} /> <a href="mailto:support@ottoclick.in" style={{ color: 'inherit', textDecoration: 'none' }}>support@ottoclick.in</a></span>
           <span><MapPin size={16} /> CSJMIF Shopping Complex, Kalyanpur, Kanpur, Uttar Pradesh 208024</span>
           <span><Clock size={16} /> Mon – Sat &nbsp;|&nbsp; 10:00 AM – 6:00 PM</span>
@@ -1527,6 +1529,7 @@ function ReferenceFooter() {
         <div>
           <strong>Connect</strong>
           <a href="/contact-us/">Contact Us</a>
+          <a href={whatsappSupport} target="_blank" rel="noopener noreferrer">WhatsApp Support</a>
           <a href="mailto:support@ottoclick.in">support@ottoclick.in</a>
           <a href="tel:+918423466267">+91 842 346 6267</a>
           <a href="tel:+919569548542">+91 956 954 8542</a>

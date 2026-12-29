@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { whatsappSupport } from './support.js';
 
 const smtpPassword = defineSecret('FIREGUARD_SMTP_PASSWORD');
 const smtpHost = defineString('FIREGUARD_SMTP_HOST');
@@ -47,11 +48,13 @@ export const deliverFireguardReceipt = onDocumentCreated({
       greetingTimeout: 10_000,
       socketTimeout: 20_000,
     });
+    const body = mail.message.text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\n', '<br>');
     await transport.sendMail({
       from: from.value(),
       to: mail.to,
       subject: mail.message.subject,
-      text: mail.message.text,
+      text: `${mail.message.text}\n\nFor order support, contact us on WhatsApp.\n${whatsappSupport}`,
+      html: `<p>${body}</p><p><a href="${whatsappSupport}">Contact order support on WhatsApp</a></p>`,
       messageId: `<fireguard-${ref.id}@ottoclick.in>`,
     });
   } catch {

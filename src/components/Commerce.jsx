@@ -6,6 +6,7 @@ import {
   startGoogleSignIn, useCustomerSession, useOffer,
 } from '../lib/commerceClient.js';
 import PhoneSignIn from './PhoneSignIn.jsx';
+import { whatsappSupport } from '../../functions-receipts/support.js';
 import './commerce.css';
 
 const phoneCheckout = import.meta.env.OTTOCLICK_PHONE_CHECKOUT;
@@ -112,7 +113,8 @@ function DeliveryForm({ product, session, selection }) {
   async function pay(event) {
     event.preventDefault();
     if (busy) return;
-    const { email, ...shipping } = Object.fromEntries(new FormData(event.currentTarget));
+    const { email: inputEmail, ...shipping } = Object.fromEntries(new FormData(event.currentTarget));
+    const email = inputEmail?.trim() || undefined;
     setState('opening');
     setMessage('');
     try {
@@ -132,7 +134,8 @@ function DeliveryForm({ product, session, selection }) {
         currency: paymentOrder.currency,
         name: 'Ottoclick',
         description: `${product.title} · ${selectionLabel(selection)}`,
-        prefill: { name: paymentOrder.recipient, contact: paymentOrder.phone, email: paymentOrder.email },
+        prefill: { name: paymentOrder.recipient, contact: paymentOrder.phone, ...(paymentOrder.email && { email: paymentOrder.email }) },
+        hidden: { email: true },
         theme: { color: '#3e3881' },
         modal: { ondismiss: () => {
           if (!submitted) {
@@ -168,6 +171,7 @@ function DeliveryForm({ product, session, selection }) {
       <h2>{state === 'paid' ? 'Payment confirmed' : 'Checking your payment'}</h2>
       <p>{state === 'paid' ? 'Thank you for purchasing Ottoclick Fireguard.' : 'Please wait for your payment to be confirmed before trying again.'}</p>
       <p>Order reference <strong>{order.orderId}</strong></p>
+      <a href={whatsappSupport} target="_blank" rel="noopener noreferrer">Contact order support on WhatsApp</a>
     </div>;
   }
 
@@ -180,7 +184,7 @@ function DeliveryForm({ product, session, selection }) {
       <label>City<input name="city" autoComplete="shipping address-level2" maxLength={80} required /></label>
       <label>State or union territory<input name="state" autoComplete="shipping address-level1" maxLength={80} required /></label>
       <label>PIN code<input name="pin" inputMode="numeric" autoComplete="shipping postal-code" pattern="[1-9][0-9]{5}" maxLength={6} required /></label>
-      <label>Email address<input name="email" type="email" autoComplete="email" defaultValue={session.email || ''} maxLength={254} required /></label>
+      <label>Email for receipt (optional)<input name="email" type="email" autoComplete="email" maxLength={254} /></label>
       <label>Country<input value="India" autoComplete="shipping country-name" readOnly /></label>
     </fieldset>
     <p className="commerce-email">{phoneCheckout ? 'Verified mobile' : 'Order email'} <strong>{phoneCheckout ? session.phoneNumber : session.email}</strong></p>
