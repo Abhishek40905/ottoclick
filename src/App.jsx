@@ -1498,7 +1498,7 @@ function ReferenceFooter() {
         <div className="reference-socials" style={{ marginTop: 24, fontSize: 13, gap: 16 }}>
           <a href="https://www.linkedin.com/company/ottoclick-pvt-ltd/" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--purple)', textDecoration: 'none', fontWeight: 600 }}>LinkedIn</a>
           <a href="https://www.instagram.com/ottoclick.in/" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--purple)', textDecoration: 'none', fontWeight: 600 }}>Instagram</a>
-          
+          <a href={whatsappSupport} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--purple)', textDecoration: 'none', fontWeight: 600 }}>WhatsApp</a>
         </div>
       </div>
       <div className="reference-footer-links">
