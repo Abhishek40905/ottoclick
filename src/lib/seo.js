@@ -1,5 +1,4 @@
-import { blogsData } from '../data/blogsData.js';
-import { productsData } from '../data/productsData.js';
+import { blogsData, productsData } from '../data/catalogue.js';
 import { resolveRoute } from './routing.js';
 
 export const SITE_ORIGIN = 'https://ottoclick.in';

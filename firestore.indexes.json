@@ -5,5 +5,7 @@
       { "fieldPath": "created_at", "order": "DESCENDING" }
     ] }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    { "collectionGroup": "fireguard_otp_limits", "fieldPath": "expiresAt", "ttl": true, "indexes": [] }
+  ]
 }

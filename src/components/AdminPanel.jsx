@@ -1,13 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, ImagePlus, LogOut, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react';
-import { blogsData } from '../data/blogsData.js';
-import { faqsData } from '../data/faqsData.js';
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Download, LogOut, Plus, Search, ShieldCheck, Trash2, X } from 'lucide-react';
+import { blogsData, faqsData, productsData, productCategories } from '../data/catalogue.js';
 import { FIREGUARD_SLUG, fireguardCategory } from '../data/fireguard.js';
-import { productCategories, productsData } from '../data/productsData.js';
-import { useSiteContent } from '../lib/useSiteContent.js';
-import { GoogleAuthProvider, getIdTokenResult, onIdTokenChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
+import { GoogleAuthProvider, getIdTokenResult, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
 import { adminAuth, firebaseConfigured } from '../lib/firebaseClient.js';
-import { deleteSiteContent, readSiteContent, saveSiteContent, seedSiteContent, uploadSiteImage } from '../lib/firebaseContent.js';
 import AdminOrders from './AdminOrders.jsx';
 import './admin.css';
 
@@ -98,7 +94,6 @@ function makeStarterRows() {
     ...blogsData.map((item, index) => makeRow('blog', item, index)),
     ...faqsData.map((item, index) => makeRow('faq', item, index)),
   ];
-  rows.push({ content_type: 'config', content_key: 'initialized', title: 'Initial content loaded', data: { initialized: true }, is_published: true, sort_order: 0 });
   return rows;
 }
 
@@ -110,7 +105,6 @@ function makeTextFields(type, data) {
 }
 
 export default function AdminPanel() {
-  const { refreshSiteContent } = useSiteContent();
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(!firebaseConfigured);
   const [email, setEmail] = useState('');
@@ -118,19 +112,17 @@ export default function AdminPanel() {
   const [signingIn, setSigningIn] = useState(false);
   const [authorized, setAuthorized] = useState(null);
   const [rows, setRows] = useState([]);
-  const [activeType, setActiveType] = useState('product');
+  const [activeType, setActiveType] = useState('orders');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
-  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
-  const refreshRows = useCallback(async () => setRows(await readSiteContent({ admin: true })), []);
 
   useEffect(() => {
     if (!adminAuth) return undefined;
     let revision = 0;
-    const unsubscribe = onIdTokenChanged(adminAuth, async user => {
+    const unsubscribe = onAuthStateChanged(adminAuth, async user => {
       const current = ++revision;
       setSession(user);
       setAuthorized(null);
@@ -144,7 +136,7 @@ export default function AdminPanel() {
         if (claims.admin !== true || claims.email_verified !== true) {
           throw new Error('This account does not have verified site admin access.');
         }
-        const content = await readSiteContent({ admin: true });
+        const content = makeStarterRows();
         if (current !== revision) return;
         setRows(content);
         setAuthorized(true);
@@ -222,22 +214,19 @@ export default function AdminPanel() {
     setNotice('');
   };
 
-  const importStarterContent = async () => {
-    setBusy(true);
-    setError('');
-    setNotice('');
-    try {
-      const starterRows = makeStarterRows();
-      await seedSiteContent(starterRows);
-      await refreshRows();
-      await refreshSiteContent();
-      setNotice('Current products, categories, articles, and FAQs are now in Firestore.');
-    } catch (importError) {
-      setError(importError.message || 'Could not import the current site content.');
-    } finally {
-      setBusy(false);
-    }
-  };
+  function downloadCatalogue() {
+    const data = Object.fromEntries(contentTypes.map(({ id }) => [id, rows
+      .filter(row => row.content_type === id)
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map(row => row.data)]));
+    const json = JSON.stringify(data, null, 2).replace(/\?v=[a-f0-9]{16}(?=")/g, '') + '\n';
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'catalogue.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   const openEditor = (type, row = null) => {
     const data = row ? JSON.parse(JSON.stringify(row.data)) : JSON.parse(JSON.stringify(blankContent[type]));
@@ -246,7 +235,6 @@ export default function AdminPanel() {
       originalKey: row?.content_key || null,
       data,
       textFields: makeTextFields(type, data),
-      isPublished: row?.is_published ?? true,
       sortOrder: row?.sort_order ?? rows.filter(item => item.content_type === type).length,
     });
     setError('');
@@ -255,21 +243,7 @@ export default function AdminPanel() {
   const setDataField = (key, value) => setEditing(current => ({ ...current, data: { ...current.data, [key]: value } }));
   const setTextField = (key, value) => setEditing(current => ({ ...current, textFields: { ...current.textFields, [key]: value } }));
 
-  const uploadImage = async (fieldKey, file) => {
-    if (!file || !adminAuth.currentUser) return;
-    setBusy(true);
-    setError('');
-    try {
-      setDataField(fieldKey, await uploadSiteImage(editing.type, file));
-      setNotice('Image uploaded. Save the content record to publish the new image.');
-    } catch (uploadError) {
-      setError(uploadError.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const saveContent = async (event) => {
+  const saveContent = (event) => {
     event.preventDefault();
     const type = editing.type;
     const data = { ...editing.data };
@@ -302,44 +276,26 @@ export default function AdminPanel() {
       content_key: key,
       title: getTitle(data),
       data,
-      is_published: editing.isPublished,
       sort_order: Number(editing.sortOrder) || 0,
       updated_at: new Date().toISOString(),
     };
 
-    setBusy(true);
-    setError('');
-    setNotice('');
-    try {
-      await saveSiteContent(row, editing.originalKey);
-    } catch (saveError) {
-      setError(saveError.message);
+    if (rows.some(item => item.content_type === type && item.content_key === key && key !== editing.originalKey)
+      || (type === 'product' && key === FIREGUARD_SLUG) || (type === 'product_category' && key === fireguardCategory.id)) {
+      setError('This key is already used. Choose a different one.');
       return;
-    } finally {
-      setBusy(false);
     }
+    setRows(current => [...current.filter(item => item.content_type !== type || item.content_key !== editing.originalKey), row]);
     setEditing(null);
-    setNotice(`${contentTypes.find(item => item.id === type)?.singular} saved.`);
-    await refreshRows();
-    await refreshSiteContent();
+    setError('');
+    setNotice('Draft updated in this tab. Download the catalogue before leaving.');
   };
 
-  const deleteContent = async (row) => {
-    if (!window.confirm(`Delete “${row.title}”? This removes it from the public site.`)) return;
-    setBusy(true);
-    setError('');
-    try {
-      await deleteSiteContent(row);
-    } catch (deleteError) {
-      setError(deleteError.message);
-      return;
-    } finally {
-      setBusy(false);
-    }
-    setNotice('Content deleted.');
-    await refreshRows();
-    await refreshSiteContent();
-  };
+  function deleteContent(row) {
+    if (!window.confirm('Remove this item from your local draft?')) return;
+    setRows(current => current.filter(item => item !== row));
+    setNotice('Item removed from this draft. Download the catalogue before leaving.');
+  }
 
   if (!firebaseConfigured) {
     return <div className="admin-setup-page">
@@ -403,17 +359,14 @@ export default function AdminPanel() {
 
     <main className="admin-main">
       <div className="admin-page-heading">
-        <div><p className="admin-eyebrow">SITE CONTENT</p><h1>Content manager</h1><p>Manage the products, categories, articles, and FAQs shown on the website.</p></div>
-        <button className="admin-secondary-button" type="button" onClick={() => { refreshRows().catch(loadError => setError(loadError.message)); setNotice(''); }} disabled={busy}><RefreshCw size={16} /> Refresh</button>
+        <div><p className="admin-eyebrow">OTTOCLICK ADMIN</p><h1>{activeType === 'orders' ? 'Fireguard orders' : 'Catalogue draft'}</h1>
+          <p>{activeType === 'orders' ? 'Review live orders and payment status.' : 'Edits stay in this tab. Download the draft and deploy public/catalogue.json to publish changes. Add new images to public before deploying.'}</p>
+        </div>
+        {activeType !== 'orders' && <button className="admin-secondary-button" type="button" onClick={downloadCatalogue}><Download size={16} /> Download catalogue</button>}
       </div>
 
       {error && <div className="admin-alert admin-alert-error"><span>{error}</span><button type="button" aria-label="Dismiss error" onClick={() => setError('')}><X size={16} /></button></div>}
       {notice && <div className="admin-alert admin-alert-success"><Check size={16} /><span>{notice}</span></div>}
-
-      {activeType !== 'orders' && rows.length === 0 && <section className="admin-import-card">
-        <div><p className="admin-eyebrow">ONE-TIME SETUP</p><h2>Load your current site content</h2><p>This copies the existing 128 products, product categories, 8 articles, and 47 FAQs into your Firestore project. After import, the public website reads these records from Firestore.</p></div>
-        <button className="admin-primary-button" type="button" onClick={importStarterContent} disabled={busy}>{busy ? 'Importing…' : 'Import current content'}</button>
-      </section>}
 
       <div className="admin-content-layout">
         <nav className="admin-sidebar" aria-label="Admin sections">
@@ -431,11 +384,11 @@ export default function AdminPanel() {
           </div>
 
           <div className="admin-record-list">
-            {visibleRows.length === 0 ? <div className="admin-empty-state"><h3>No {activeLabel.toLowerCase()} yet</h3><p>Add a record here, or import the current site content to get started.</p></div> : visibleRows.map(row => (
+            {visibleRows.length === 0 ? <div className="admin-empty-state"><h3>No {activeLabel.toLowerCase()} yet</h3><p>Add a record to your draft.</p></div> : visibleRows.map(row => (
               <article className="admin-record-row" key={`${row.content_type}-${row.content_key}`}>
                 {row.data.image && <img className="admin-record-image" src={row.data.image} alt="" />}
-                <div className="admin-record-copy"><h3>{row.title}</h3><p>{row.content_key}</p><div className="admin-record-meta"><span className={row.is_published ? 'admin-status-published' : 'admin-status-draft'}>{row.is_published ? 'Published' : 'Draft'}</span>{row.data.category && <span>{row.data.category}</span>}</div></div>
-                <div className="admin-row-actions"><button className="admin-secondary-button" type="button" onClick={() => openEditor(activeType, row)}>Edit</button><button className="admin-icon-button admin-delete-button" type="button" aria-label={`Delete ${row.title}`} disabled={busy} onClick={() => deleteContent(row)}><Trash2 size={17} /></button></div>
+                <div className="admin-record-copy"><h3>{row.title}</h3><p>{row.content_key}</p><div className="admin-record-meta"><span className={row.is_published ? 'admin-status-published' : 'admin-status-draft'}>{row.is_published ? 'From release' : 'Draft'}</span>{row.data.category && <span>{row.data.category}</span>}</div></div>
+                <div className="admin-row-actions"><button className="admin-secondary-button" type="button" onClick={() => openEditor(activeType, row)}>Edit</button><button className="admin-icon-button admin-delete-button" type="button" aria-label={`Delete ${row.title}`} onClick={() => deleteContent(row)}><Trash2 size={17} /></button></div>
               </article>
             ))}
           </div>
@@ -454,13 +407,11 @@ export default function AdminPanel() {
                 : field.kind === 'json' || field.kind === 'lines' ? <textarea rows={field.kind === 'json' ? 7 : 4} spellCheck={false} value={editing.textFields[field.key] || ''} onChange={event => setTextField(field.key, event.target.value)} />
                   : <>
                     <input type="text" required={field.required} value={editing.data[field.key] || ''} onChange={event => setDataField(field.key, event.target.value)} />
-                    {field.kind === 'image' && <span className="admin-upload-control"><ImagePlus size={16} /><span>Upload image</span><input type="file" accept="image/*" disabled={busy} onChange={event => uploadImage(field.key, event.target.files?.[0])} /></span>}
                   </>}
           </label>)}
           <label className="admin-field"><span>Display order</span><input type="number" value={editing.sortOrder} onChange={event => setEditing(current => ({ ...current, sortOrder: event.target.value }))} /></label>
-          <label className="admin-publish-toggle"><input type="checkbox" checked={editing.isPublished} onChange={event => setEditing(current => ({ ...current, isPublished: event.target.checked }))} /><span>Published on the website</span></label>
         </div>
-        <footer className="admin-editor-footer"><button className="admin-secondary-button" type="button" onClick={() => setEditing(null)}>Cancel</button><button className="admin-primary-button" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save content'}</button></footer>
+        <footer className="admin-editor-footer"><button className="admin-secondary-button" type="button" onClick={() => setEditing(null)}>Cancel</button><button className="admin-primary-button" type="submit">Update draft</button></footer>
       </form>
     </div>}
   </div>;

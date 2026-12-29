@@ -1,5 +1,4 @@
-import { blogsData } from '../data/blogsData.js';
-import { productsData } from '../data/productsData.js';
+import { blogsData, productsData } from '../data/catalogue.js';
 import { FIREGUARD_SLUG } from '../data/fireguard.js';
 
 const pages = [

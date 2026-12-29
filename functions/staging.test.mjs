@@ -1,3 +1,4 @@
+import { reserveSms } from './otp-limits.js';
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
 import { initializeApp as init, deleteApp } from 'firebase/app';
@@ -85,15 +86,34 @@ try {
   await offerRef.set({ unit_amount: price / 5, active: true });
   await publishedRef.set({ is_published: true, title: 'Published' });
   await draftRef.set({ is_published: false, title: 'Draft' });
-  assert((await getDocs(query(collection(other.store, 'site_content'), where('is_published', '==', true)))).size >= 1);
+  await assert.rejects(getDocs(query(collection(other.store, 'site_content'), where('is_published', '==', true))), { code: 'permission-denied' });
   await assert.rejects(getDoc(doc(other.store, 'site_content', draftRef.id)), { code: 'permission-denied' });
   await assert.rejects(setDoc(doc(other.store, 'site_content', draftRef.id), { is_published: true }), { code: 'permission-denied' });
   await assert.rejects(setDoc(doc(other.store, 'site_admins', other.user.uid), { admin: true }), { code: 'permission-denied' });
-  await setDoc(doc(admin.store, 'site_content', draftRef.id), { is_published: false, title: 'Edited draft' });
+  await assert.rejects(setDoc(doc(admin.store, 'site_content', draftRef.id), { is_published: true }), { code: 'permission-denied' });
+  await assert.rejects(getDoc(doc(other.store, 'fireguard_otp_limits', id)), { code: 'permission-denied' });
+  await assert.rejects(setDoc(doc(admin.store, 'fireguard_otp_limits', id), { attempts: [] }), { code: 'permission-denied' });
   const mediaPath = 'site-assets/test/' + id + '.png';
   await assert.rejects(uploadBytes(ref(other.storage, mediaPath), Uint8Array.of(1), { contentType: 'image/png' }), { code: 'storage/unauthorized' });
   await uploadBytes(ref(admin.storage, mediaPath), Uint8Array.of(1), { contentType: 'image/png' });
   assert.equal((await getMetadata(ref(other.storage, mediaPath))).contentType, 'image/png');
+
+  // Two concurrent submissions for the same mobile can only reserve one SMS.
+  const sms = (number, address, time) => reserveSms(db, id, number, address, time);
+  const now = Date.now();
+  const mobile = '+919000000001';
+  const ip = '192.0.2.1';
+  const duplicate = await Promise.all([sms(mobile, ip, now), sms(mobile, ip, now)]);
+  assert.deepEqual(duplicate.sort((a,b) => a-b), [0, 300]);
+  assert.equal(await sms(mobile, '192.0.2.2', now + 299000), 1);
+  assert.equal(await sms(mobile, ip, now + 300000), 0);
+  assert.equal(await sms(mobile, ip, now + 600000), 0);
+  assert.equal(await sms(mobile, ip, now + 900000), 85500);
+  for (let n = 2; n <= 8; n++) assert.equal(await sms('+91900000000' + n, ip, now + 900000), 0);
+  assert.equal(await sms('+919000000009', ip, now + 900000), 2700);
+  assert.equal(await sms('+919000000009', ip, now + 3600000), 0);
+  assert.equal(await sms(mobile, ip, now + 86400000), 0);
+  console.log('Passed atomic SMS cooldown, rolling per-number and IP limits, and expiry checks.');
 
   const shipping = { name: 'Staging Fixture', phone: '9876543210', address: 'Fixture Road', city: 'Kanpur', state: 'UP', pin: '208024' };
   const order = { id, product, quantity: 5, expectedAmount: price, shipping };

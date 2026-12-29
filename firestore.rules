@@ -5,10 +5,7 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.admin == true
         && request.auth.token.email_verified == true;
     }
-    match /site_content/{id} {
-      allow read: if admin() || resource.data.is_published == true;
-      allow write: if admin();
-    }
+    // The public catalogue is static. OTP counters and live orders are server-only.
     match /store_orders/{id} {
       allow read: if admin() || (request.auth != null
         && request.auth.token.email_verified == true

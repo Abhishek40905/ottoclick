@@ -1,7 +1,7 @@
-import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 import { nodeFileTrace } from '@vercel/nft';
 import { build } from 'esbuild';
+import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { getIndexablePaths, getPageSeo, getRenderablePaths, renderPage, routeAliases, serializeJsonLd } from '../dist-ssr/entry-server.js';
 
 const out = '.vercel/output';
@@ -28,7 +28,13 @@ if (missing.length) throw new Error('React does not render live sitemap URLs: ' 
 await rm(out, { recursive: true, force: true });
 await mkdir(statics, { recursive: true });
 await cp('dist', statics, { recursive: true });
+const cacheRoute = (src, maxAge) => ({
+  src, methods, headers: { 'Cache-Control': 'public, max-age=' + maxAge + ', immutable' }, continue: true,
+});
 const routes = [
+  cacheRoute('^/assets/[^/]+-[A-Za-z0-9_-]{8,}[.](?:js|css|woff2?|png|webp|jpe?g)$', 31536000),
+  cacheRoute('^/(?:assets/|products/).+[.](?:woff2?|ttf|otf)$', 31536000),
+  cacheRoute('^/(?:(?:assets/|products/).+[.](?:webp|jpe?g|png|gif|svg|mp4)|(?:favicon|icons|cursor)[.]svg)$', 2592000),
   ...(staging ? [{ src: '^/.*$', headers: { 'X-Robots-Tag': 'noindex, follow' }, continue: true }] : []),
   redirect('^/(?:wp-sitemap|sitemap_index)\\.xml$', '/sitemap.xml'),
   redirect('^/account/?$', '/product/ottoclick-fireguard/'),
@@ -40,6 +46,7 @@ if (!staging) {
     throw new Error('Production requires the Ottoclick Firebase project and same-origin API routes.');
   }
   routes.push({ src: '^/api/inquiries/?$', dest: 'https://asia-south1-ottoclick-staging.cloudfunctions.net/inquiries' });
+  routes.push({ src: '^/api/otp-check/?$', dest: '/api/otp-check' });
   routes.push({ src: '^/api/commerce/?$', dest: '/api/commerce' });
 }
 
@@ -97,19 +104,26 @@ await writeFile(join(statics, '404.html'), pageHtml('/__ottoclick_missing__'));
 routes.push({ handle: 'filesystem' }, { src: '^/.*$', status: 404, dest: '/404.html' });
 await writeFile(join(out, 'config.json'), JSON.stringify({ version: 3, routes }, null, 2));
 if (!staging) {
-  const entry = 'scripts/vercel-commerce.mjs';
-  const target = join(out, 'functions', 'api', 'commerce.func');
-  const { fileList } = await nodeFileTrace([entry]);
-  // Vercel's Node launcher cannot require the ESM-only jose package from jwks-rsa.
-  const jose = [...fileList].find(file => file.replaceAll('\\', '/').endsWith('jose/dist/webapi/index.js'));
-  if (!jose) throw new Error('Missing Firebase Auth dependency jose');
+  const otpTarget = join(out, 'functions', 'api', 'otp-check.func');
+  const otpEntry = 'scripts/vercel-otp-check.mjs';
+  const { fileList } = await nodeFileTrace([otpEntry]);
   for (const source of fileList) {
-    const destination = join(target, source);
+    const destination = join(otpTarget, source);
     await mkdir(dirname(destination), { recursive: true });
     await copyFile(source, destination);
   }
-  await build({ entryPoints: [jose], outfile: join(target, jose), bundle: true, platform: 'node', format: 'cjs' });
-  await writeFile(join(target, dirname(jose), 'package.json'), '{"type":"commonjs"}');
+  const jose = [...fileList].find(file => file.replaceAll('\\', '/').endsWith('jose/dist/webapi/index.js'));
+  if (jose) {
+    await build({ entryPoints: [jose], outfile: join(otpTarget, jose), bundle: true, platform: 'node', format: 'cjs' });
+    await writeFile(join(otpTarget, dirname(jose), 'package.json'), '{"type":"commonjs"}');
+  }
+  await writeFile(join(otpTarget, '.vc-config.json'), JSON.stringify({
+    runtime: 'nodejs24.x', handler: otpEntry, launcherType: 'Nodejs', shouldAddHelpers: false,
+  }));
+  const entry = 'scripts/vercel-commerce.mjs';
+  const target = join(out, 'functions', 'api', 'commerce.func');
+  await mkdir(join(target, dirname(entry)), { recursive: true });
+  await copyFile(entry, join(target, entry));
   await writeFile(join(target, '.vc-config.json'), JSON.stringify({
     runtime: 'nodejs24.x',
     handler: entry,
