@@ -6,20 +6,14 @@ export function isProductionProject(id) {
     && !id.startsWith('demo-') && id !== 'ottoclick-staging';
 }
 const MAX_QUANTITY = 5;
-const PACK_SIZE_BY_QUANTITY = [1, 2, 1, 2, 5];
+const PACK_QUANTITIES = [1, 2, 5];
 const validAmount = amount => Number.isInteger(amount) && amount >= 100 && amount <= 100000000;
 
 function packOptions(offer) {
   if (!offer?.pack_amounts || offer.pack_amounts[1] !== offer.unit_amount) return null;
-  if (![1, 2, 5].every(size => validAmount(offer.pack_amounts[size]))) return null;
-  const packs = PACK_SIZE_BY_QUANTITY.map((packSize, index) => {
-    const quantity = index + 1;
-    const packCount = quantity / packSize;
-    return {
-      quantity, amount: packCount * offer.pack_amounts[packSize],
-      pack_size: packSize, pack_count: packCount,
-    };
-  });
+  const packs = PACK_QUANTITIES.map(quantity => ({
+    quantity, amount: offer.pack_amounts[quantity], pack_size: quantity, pack_count: 1,
+  }));
   return packs.every(({ amount }) => validAmount(amount)) ? packs : null;
 }
 const FIREGUARD_TITLE = 'Ottoclick Fireguard';
