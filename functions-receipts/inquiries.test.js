@@ -5,11 +5,11 @@ import { saveInquiry } from './inquiries.js';
 test('store valid enquiries privately, notify only support, and reject invalid or excessive submissions', async t => {
   t.mock.method(Date, 'now', () => 1725000000000);
   const saved = [], sent = [];
-  let limit;
+  let limit, paused = true;
   const db = {
     collection: name => ({ doc: id => ({ name, id }) }),
     runTransaction: fn => fn({
-      get: () => ({ data: () => limit }),
+      get: ref => ({ data: () => ref.name === 'operations' ? { paused } : limit }),
       set: (_, value) => { limit = value; },
       create: (ref, data) => saved.push([ref.name, data]),
     }),
@@ -21,6 +21,9 @@ test('store valid enquiries privately, notify only support, and reject invalid o
   for (const invalid of [{}, { ...body, phone: '...' }, { ...body, to: 'other@example.com' }]) {
     assert.equal((await submit(invalid)).status, 422);
   }
+  assert.equal((await submit(body)).status, 503);
+  assert.equal(saved.length + sent.length, 0);
+  paused = false;
   for (let i = 0; i < 5; i++) assert.equal((await submit(body)).status, 201);
   assert.equal((await submit(body)).status, 429);
   assert.equal(saved.length, 5);

@@ -39,6 +39,8 @@ export async function saveInquiry(req, db, { rateSecret, notify }) {
   const entry = db.collection('enquiries').doc();
   try {
     const saved = await db.runTransaction(async transaction => {
+      const gate = await transaction.get(db.collection('operations').doc('monthlyBudget'));
+      if (gate.data()?.paused) return 'paused';
       const current = (await transaction.get(rate)).data();
       const recent = current?.window === Math.floor(now / minuteMs) ? current.count : 0;
       if (recent >= 5) return false;
@@ -48,6 +50,7 @@ export async function saveInquiry(req, db, { rateSecret, notify }) {
       transaction.create(entry, { ...record, created_at: new Date(now).toISOString(), source: 'website' });
       return true;
     });
+    if (saved === 'paused') return { status: 503, message: 'Online enquiries are temporarily paused. Please contact us by phone.' };
     if (!saved) return { status: 429, message: 'Please wait before submitting another enquiry.' };
   } catch (error) {
     console.error('Enquiry write failed', error.code || 'unknown');

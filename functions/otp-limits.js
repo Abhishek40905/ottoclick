@@ -14,7 +14,8 @@ export async function reserveSms(db, secret, phone, address, now = Date.now()) {
   const number = ref('number:' + phone);
   const ip = ref('ip:' + address);
   return db.runTransaction(async tx => {
-    const [mobile, network] = await tx.getAll(number, ip);
+    const [gate, mobile, network] = await tx.getAll(db.collection('operations').doc('monthlyBudget'), number, ip);
+    if (gate.data()?.paused) return 'paused';
     const recent = (snap, period) => (snap.data()?.attempts || []).filter(t => t > now - period);
     const sends = recent(mobile, day);
     const requests = recent(network, hour);

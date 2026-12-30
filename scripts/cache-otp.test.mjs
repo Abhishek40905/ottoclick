@@ -69,6 +69,9 @@ test('OTP preflight validates requests, uses a server-supplied IP and fails clos
   assert.equal((await check(input, { origin: 'https://other.invalid' })).status, 403);
   assert.equal((await check({ phone: '+10000000000' })).status, 400);
   assert.equal((await check(input, { 'x-vercel-forwarded-for': undefined })).status, 503);
+  const paused = await check(input, {}, 'paused');
+  assert.equal(paused.status, 503);
+  assert.equal(paused.headers['X-Checkout-Paused'], '1');
   const blocked = await check(input, {}, 300);
   assert.equal(blocked.status, 429);
   assert.equal(blocked.headers['Retry-After'], '300');

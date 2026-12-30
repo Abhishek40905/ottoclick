@@ -256,7 +256,7 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
       if (body.expectedAmount !== amount) fail(409, 'The price changed. Reload checkout to confirm the new total.');
       const address = shippingAddress(body.shipping);
       try {
-        await ref.create({
+        const record = {
           id: body.id, user_id: user.uid, customer_email: user.email_verified === true ? user.email : null,
           ...(receiptEmail && { receipt_email: receiptEmail }),
           ...(phoneCheckout && { customer_phone: user.phone_number }), product_slug: body.product,
@@ -265,7 +265,16 @@ export function createCommerceHandler({ db, auth, env = process.env, fetcher = f
           unit_amount: selected.unit_amount, amount, payment_mode: paymentMode, shipping_address: address,
           currency: 'INR', created_at: new Date().toISOString(), paid_at: null,
           razorpay_order_id: null, razorpay_payment_id: null,
-        });
+        };
+        if (live) {
+          await db.runTransaction(async tx => {
+            const gate = await tx.get(db.collection('operations').doc('monthlyBudget'));
+            if (gate.data()?.paused) fail(503, 'New orders are temporarily paused. Please try again later.');
+            tx.create(ref, record);
+          });
+        } else {
+          await ref.create(record);
+        }
       } catch (error) {
         if (error.code === 6) fail(409, 'This checkout reference is already in use.');
         throw error;

@@ -58,6 +58,11 @@ export default function PhoneSignIn({ details, onEdit }) {
           pauseSending(Math.min(300, Number(response.headers.get('Retry-After')) || 300));
           throw new Error('limited');
         }
+        if (response.status === 503 && response.headers.get('X-Checkout-Paused') === '1') {
+          startOver();
+          setMessage('New orders are temporarily paused. Please try again later.');
+          return;
+        }
         if (response.status !== 204) throw new Error('unavailable');
         const result = await signInWithPhoneNumber(customerAuth, phone, verifier.current);
         pauseSending();

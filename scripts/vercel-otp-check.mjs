@@ -45,6 +45,7 @@ export function otpCheck(resolveService) {
       const ip = req.headers['x-vercel-forwarded-for'] || req.headers['x-real-ip'];
       if (!ip) throw Error('Missing client address');
       const wait = await resolveService()(phone, ip);
+      if (wait === 'paused') return res.writeHead(503, { 'X-Checkout-Paused': '1' }).end();
       if (wait) return res.writeHead(429, { 'Retry-After': String(wait) }).end();
       return res.writeHead(204).end();
     } catch {

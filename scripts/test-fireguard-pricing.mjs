@@ -5,11 +5,12 @@ let settings = { active: true, unit_amount: PRODUCTION_PRICE };
 const orders = new Map();
 const receipts = new Map();
 let charged = [];
+let paused = false;
 const db = {
   collection: (name) => ({
     doc: (id) => ({
       id, name,
-      get: async () => ({ data: () => (name === 'live_store_offers' ? settings : orders.get(id)) }),
+      get: async () => ({ data: () => (name === 'live_store_offers' ? settings : name === 'operations' ? { paused } : orders.get(id)) }),
       create: async (data) => orders.set(id, data),
       update: async (data) => Object.assign(orders.get(id), data),
     }),
@@ -18,6 +19,7 @@ const db = {
     get: (ref) => ref.get(),
     update: (ref, data) => Object.assign(orders.get(ref.id), data),
     create: (ref, mail) => {
+      if (ref.name === 'live_store_orders') return orders.set(ref.id, mail);
       assert.equal(ref.name, 'fireguard_receipts');
       assert.ok(!receipts.has(ref.id));
       receipts.set(ref.id, mail);
@@ -150,9 +152,15 @@ for (const email of [undefined, null, '', '   ', ' buyer@example.org ']) {
     orderId: request.id, razorpay_payment_id: 'pay_example', razorpay_order_id: 'order_example',
     razorpay_signature: createHmac('sha256', 'fixture-key').update('order_example|pay_example').digest('hex'),
   };
+  paused = true;
+  const before = charged.length;
+  assert.equal((await execute('create-order', payload(1, 79900))).status, 503);
+  assert.equal(charged.length, before);
+  assert.equal((await execute('offer')).status, 200);
   for (let attempt = 0; attempt < 2; attempt++) {
     assert.equal((await (await execute('verify-payment', payment)).json()).status, 'paid');
   }
+  paused = false;
   assert.equal(receipts.has(request.id), Boolean(address));
   if (address) assert.deepEqual(receipts.get(request.id).to, [address]);
 }
